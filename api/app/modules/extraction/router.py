@@ -77,13 +77,22 @@ class ExtractionOut(BaseModel):
 
 
 def _latest_version(db: Session, contract_id: uuid.UUID) -> ContractVersion | None:
-    return db.scalar(select(ContractVersion).where(ContractVersion.contract_id == contract_id).order_by(ContractVersion.version_no.desc()).limit(1))
+    return db.scalar(
+        select(ContractVersion).where(ContractVersion.contract_id == contract_id).order_by(ContractVersion.version_no.desc()).limit(1)
+    )
 
 
 def _field_out(db: Session, f: ExtractedField) -> FieldOut:
     cits = db.scalars(select(FieldCitation).where(FieldCitation.field_id == f.id))
-    return FieldOut(id=f.id, key=f.key, suggested_value=f.suggested_value, confidence=f.confidence, status=f.status,
-                    confirmed_value=f.confirmed_value, citations=[CitationOut.model_validate(c) for c in cits])
+    return FieldOut(
+        id=f.id,
+        key=f.key,
+        suggested_value=f.suggested_value,
+        confidence=f.confidence,
+        status=f.status,
+        confirmed_value=f.confirmed_value,
+        citations=[CitationOut.model_validate(c) for c in cits],
+    )
 
 
 ORDER = ["counterparty", "start_date", "end_date", "notice_period", "auto_renewal", "contract_value", "governing_law", "jurisdiction"]
@@ -96,15 +105,31 @@ def get_extraction(contract_id: uuid.UUID, p: Principal = Depends(ANY_USER), db:
     c = get_visible(db, p, contract_id)
     v = _latest_version(db, c.id)
     if v is None:
-        return ExtractionOut(contract_id=c.id, version_id=None, version_no=None, text_quality=None, job=None, pages=[], fields=[],
-                             pending=0, can_edit=can_edit(db, p, c) and not p.is_demo)
+        return ExtractionOut(
+            contract_id=c.id,
+            version_id=None,
+            version_no=None,
+            text_quality=None,
+            job=None,
+            pages=[],
+            fields=[],
+            pending=0,
+            can_edit=can_edit(db, p, c) and not p.is_demo,
+        )
     job = db.scalar(select(ExtractionJob).where(ExtractionJob.version_id == v.id).order_by(ExtractionJob.created_at.desc()).limit(1))
     pages = db.scalars(select(DocumentPage).where(DocumentPage.version_id == v.id).order_by(DocumentPage.page_no))
-    fields = sorted(db.scalars(select(ExtractedField).where(ExtractedField.version_id == v.id)),
-                    key=lambda f: ORDER.index(f.key) if f.key in ORDER else 99)
+    fields = sorted(
+        db.scalars(select(ExtractedField).where(ExtractedField.version_id == v.id)),
+        key=lambda f: ORDER.index(f.key) if f.key in ORDER else 99,
+    )
     return ExtractionOut(
-        contract_id=c.id, version_id=v.id, version_no=v.version_no, text_quality=v.text_quality,
-        job=JobState(id=job.id, status=job.status, stage=job.stage, error=job.error, provider=job.provider, created_at=job.created_at) if job else None,
+        contract_id=c.id,
+        version_id=v.id,
+        version_no=v.version_no,
+        text_quality=v.text_quality,
+        job=JobState(id=job.id, status=job.status, stage=job.stage, error=job.error, provider=job.provider, created_at=job.created_at)
+        if job
+        else None,
         pages=[PageOut(page_no=pg.page_no, text=pg.text) for pg in pages],
         fields=[_field_out(db, f) for f in fields],
         pending=sum(1 for f in fields if f.status in ("suggested", "missing")),
@@ -182,7 +207,9 @@ def _get_field(db: Session, p: Principal, field_id: uuid.UUID) -> tuple[Extracte
 
 
 @router.post("/fields/{field_id}/confirm", response_model=FieldOut)
-def confirm_field(field_id: uuid.UUID, body: ConfirmIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> FieldOut:
+def confirm_field(
+    field_id: uuid.UUID, body: ConfirmIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> FieldOut:
     f, c = _get_field(db, p, field_id)
     if body.value is None:
         if f.suggested_value is None:
@@ -199,8 +226,16 @@ def confirm_field(field_id: uuid.UUID, body: ConfirmIn, request: Request, p: Pri
     db.flush()
     run_risks(db, c, db.get(ContractVersion, f.version_id), pages_of(db, f.version_id))  # type: ignore[arg-type]
     recompute(db, c)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action=f"field.{action}", entity="contract", entity_id=c.id,
-          data={"field": f.key, "suggested": f.suggested_value, "value": value}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action=f"field.{action}",
+        entity="contract",
+        entity_id=c.id,
+        data={"field": f.key, "suggested": f.suggested_value, "value": value},
+        request=request,
+    )
     db.commit()
     return _field_out(db, f)
 
@@ -211,7 +246,16 @@ def reject_field(field_id: uuid.UUID, request: Request, p: Principal = Depends(A
     f, c = _get_field(db, p, field_id)
     f.status, f.confirmed_value = "rejected", None
     db.add(FieldConfirmation(field_id=f.id, user_id=p.id, action="rejected", suggested_value=f.suggested_value, confirmed_value=None))
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="field.rejected", entity="contract", entity_id=c.id, data={"field": f.key}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="field.rejected",
+        entity="contract",
+        entity_id=c.id,
+        data={"field": f.key},
+        request=request,
+    )
     db.commit()
     return _field_out(db, f)
 
@@ -232,7 +276,16 @@ def confirm_all(contract_id: uuid.UUID, request: Request, p: Principal = Depends
     db.flush()
     run_risks(db, c, v, pages_of(db, v.id))
     recompute(db, c)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="field.confirmed_all", entity="contract", entity_id=c.id, data={"count": n}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="field.confirmed_all",
+        entity="contract",
+        entity_id=c.id,
+        data={"count": n},
+        request=request,
+    )
     db.commit()
     return get_extraction(contract_id, p, db)
 
@@ -265,7 +318,15 @@ def field_history(field_id: uuid.UUID, p: Principal = Depends(ANY_USER), db: Ses
     if f is None:
         raise not_found("Feld")
     get_visible(db, p, f.contract_id)
-    rows = db.execute(select(FieldConfirmation, User.name).outerjoin(User, User.id == FieldConfirmation.user_id)
-                      .where(FieldConfirmation.field_id == f.id).order_by(FieldConfirmation.created_at))
-    return [ConfirmationOut(action=fc.action, suggested_value=fc.suggested_value, confirmed_value=fc.confirmed_value, user_name=n,
-                            created_at=fc.created_at) for fc, n in rows]
+    rows = db.execute(
+        select(FieldConfirmation, User.name)
+        .outerjoin(User, User.id == FieldConfirmation.user_id)
+        .where(FieldConfirmation.field_id == f.id)
+        .order_by(FieldConfirmation.created_at)
+    )
+    return [
+        ConfirmationOut(
+            action=fc.action, suggested_value=fc.suggested_value, confirmed_value=fc.confirmed_value, user_name=n, created_at=fc.created_at
+        )
+        for fc, n in rows
+    ]

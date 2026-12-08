@@ -39,23 +39,43 @@ DEFAULT_STEPS = [{"position": 1, "name": "Rechtsabteilung", "approver_role": "le
 
 def choose_workflow(db: Session, c: Contract) -> tuple[ApprovalWorkflow | None, list[dict[str, Any]]]:
     """Most specific active workflow wins: higher priority first, then higher value threshold."""
-    cands = db.scalars(select(ApprovalWorkflow).where(
-        ApprovalWorkflow.tenant_id == c.tenant_id, ApprovalWorkflow.is_active.is_(True),
-        or_(ApprovalWorkflow.contract_type_id.is_(None), ApprovalWorkflow.contract_type_id == c.type_id),
-        or_(ApprovalWorkflow.department_id.is_(None), ApprovalWorkflow.department_id == c.department_id),
-        ApprovalWorkflow.min_value_cents <= (c.value_cents or 0),
-    ).order_by(ApprovalWorkflow.priority.desc(), ApprovalWorkflow.min_value_cents.desc())).all()
+    cands = db.scalars(
+        select(ApprovalWorkflow)
+        .where(
+            ApprovalWorkflow.tenant_id == c.tenant_id,
+            ApprovalWorkflow.is_active.is_(True),
+            or_(ApprovalWorkflow.contract_type_id.is_(None), ApprovalWorkflow.contract_type_id == c.type_id),
+            or_(ApprovalWorkflow.department_id.is_(None), ApprovalWorkflow.department_id == c.department_id),
+            ApprovalWorkflow.min_value_cents <= (c.value_cents or 0),
+        )
+        .order_by(ApprovalWorkflow.priority.desc(), ApprovalWorkflow.min_value_cents.desc())
+    ).all()
     for wf in cands:
         steps = db.scalars(select(ApprovalStep).where(ApprovalStep.workflow_id == wf.id).order_by(ApprovalStep.position)).all()
         if steps:
-            return wf, [{"position": s.position, "name": s.name, "approver_role": s.approver_role,
-                         "approver_user_id": str(s.approver_user_id) if s.approver_user_id else None} for s in steps]
+            return wf, [
+                {
+                    "position": s.position,
+                    "name": s.name,
+                    "approver_role": s.approver_role,
+                    "approver_user_id": str(s.approver_user_id) if s.approver_user_id else None,
+                }
+                for s in steps
+            ]
     return None, DEFAULT_STEPS
 
 
 def _absent_users_covered_by(db: Session, user: User, today: date) -> list[uuid.UUID]:
-    return list(db.scalars(select(Delegation.user_id).where(Delegation.substitute_id == user.id, Delegation.starts_on <= today,
-                                                            Delegation.ends_on >= today, Delegation.tenant_id == user.tenant_id)))
+    return list(
+        db.scalars(
+            select(Delegation.user_id).where(
+                Delegation.substitute_id == user.id,
+                Delegation.starts_on <= today,
+                Delegation.ends_on >= today,
+                Delegation.tenant_id == user.tenant_id,
+            )
+        )
+    )
 
 
 def step_matches(db: Session, step: dict[str, Any], user: User) -> bool:
@@ -130,7 +150,11 @@ def _names(db: Session, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
 def request_out(db: Session, req: ApprovalRequest, user: User, with_actions: bool = True) -> RequestOut:
     c = db.get(Contract, req.contract_id)
     assert c is not None
-    acts = db.scalars(select(ApprovalAction).where(ApprovalAction.request_id == req.id).order_by(ApprovalAction.created_at)).all() if with_actions else []
+    acts = (
+        db.scalars(select(ApprovalAction).where(ApprovalAction.request_id == req.id).order_by(ApprovalAction.created_at)).all()
+        if with_actions
+        else []
+    )
     step_user_ids = {uuid.UUID(s["approver_user_id"]) for s in req.steps if s.get("approver_user_id")}
     names = _names(db, {req.requested_by, *[a.actor_id for a in acts], *[a.on_behalf_of for a in acts], *step_user_ids})
     steps = []
@@ -145,20 +169,53 @@ def request_out(db: Session, req: ApprovalRequest, user: User, with_actions: boo
         else:
             state = "waiting"
         uid = uuid.UUID(s["approver_user_id"]) if s.get("approver_user_id") else None
-        steps.append(StepOut(position=pos, name=s["name"], approver_role=s.get("approver_role"), approver_name=names.get(uid) if uid else None, state=state))  # type: ignore[arg-type]
+        steps.append(
+            StepOut(
+                position=pos,
+                name=s["name"],
+                approver_role=s.get("approver_role"),
+                approver_name=names.get(uid) if uid else None,
+                state=state,
+            )
+        )  # type: ignore[arg-type]
     allowed, behalf, _ = can_act(db, user, req, c)
     risks = db.scalar(select(RiskFinding.id).where(RiskFinding.contract_id == c.id, RiskFinding.status == "open").limit(1))
     from sqlalchemy import func
 
-    n_risks = db.scalar(select(func.count()).select_from(RiskFinding).where(RiskFinding.contract_id == c.id, RiskFinding.status == "open")) if risks else 0
+    n_risks = (
+        db.scalar(select(func.count()).select_from(RiskFinding).where(RiskFinding.contract_id == c.id, RiskFinding.status == "open"))
+        if risks
+        else 0
+    )
     return RequestOut(
-        id=req.id, contract_id=c.id, contract_title=c.title, contract_reference=c.reference, value_cents=c.value_cents, value_period=c.value_period,
-        status=req.status, workflow_name=req.workflow_name, current_step=req.current_step, message=req.message,
-        requested_by_name=names.get(req.requested_by) if req.requested_by else None, created_at=req.created_at, decided_at=req.decided_at,
+        id=req.id,
+        contract_id=c.id,
+        contract_title=c.title,
+        contract_reference=c.reference,
+        value_cents=c.value_cents,
+        value_period=c.value_period,
+        status=req.status,
+        workflow_name=req.workflow_name,
+        current_step=req.current_step,
+        message=req.message,
+        requested_by_name=names.get(req.requested_by) if req.requested_by else None,
+        created_at=req.created_at,
+        decided_at=req.decided_at,
         steps=steps,
-        actions=[ActionOut(step=a.step, action=a.action, comment=a.comment, actor_name=names.get(a.actor_id) if a.actor_id else None,
-                           on_behalf_of_name=names.get(a.on_behalf_of) if a.on_behalf_of else None, created_at=a.created_at) for a in acts],
-        can_act=allowed, on_behalf_of_name=_names(db, {behalf}).get(behalf) if behalf else None, open_risks=n_risks or 0,
+        actions=[
+            ActionOut(
+                step=a.step,
+                action=a.action,
+                comment=a.comment,
+                actor_name=names.get(a.actor_id) if a.actor_id else None,
+                on_behalf_of_name=names.get(a.on_behalf_of) if a.on_behalf_of else None,
+                created_at=a.created_at,
+            )
+            for a in acts
+        ],
+        can_act=allowed,
+        on_behalf_of_name=_names(db, {behalf}).get(behalf) if behalf else None,
+        open_risks=n_risks or 0,
     )
 
 
@@ -170,13 +227,19 @@ def _notify(db: Session, c: Contract, user_ids: list[uuid.UUID], kind: str, titl
 def _notify_step(db: Session, c: Contract, req: ApprovalRequest) -> None:
     step = req.steps[req.current_step - 1]
     q = select(User.id).where(User.tenant_id == c.tenant_id, User.is_active.is_(True), User.is_demo.is_(False))
-    q = q.where(User.id == uuid.UUID(step["approver_user_id"])) if step.get("approver_user_id") else q.where(User.role == step.get("approver_role"))
+    q = (
+        q.where(User.id == uuid.UUID(step["approver_user_id"]))
+        if step.get("approver_user_id")
+        else q.where(User.role == step.get("approver_role"))
+    )
     ids = [i for i in db.scalars(q.limit(20)) if i not in (req.requested_by, c.owner_id)]
     _notify(db, c, ids, "approval_requested", f"Freigabe angefragt: {c.title}", f"/app/freigaben/{req.id}")
 
 
 @router.post("/contracts/{contract_id}/submit", response_model=RequestOut, status_code=201)
-def submit(contract_id: uuid.UUID, body: SubmitIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> RequestOut:
+def submit(
+    contract_id: uuid.UUID, body: SubmitIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> RequestOut:
     c = get_editable(db, p, contract_id)
     if c.status not in ("draft", "in_review"):
         raise conflict("wrong_status", "Nur Verträge in Prüfung können zur Freigabe gesendet werden.")
@@ -186,21 +249,38 @@ def submit(contract_id: uuid.UUID, body: SubmitIn, request: Request, p: Principa
     job = db.scalar(select(ExtractionJob).where(ExtractionJob.version_id == v.id).order_by(ExtractionJob.created_at.desc()).limit(1))
     if job is None or job.status != "done":
         raise conflict("analysis_running", "Die Analyse des Dokuments ist noch nicht abgeschlossen.")
-    pending = db.scalar(select(ExtractedField.id).where(ExtractedField.version_id == v.id, ExtractedField.status.in_(("suggested", "missing"))).limit(1))
+    pending = db.scalar(
+        select(ExtractedField.id).where(ExtractedField.version_id == v.id, ExtractedField.status.in_(("suggested", "missing"))).limit(1)
+    )
     if pending:
         raise conflict("fields_unconfirmed", "Bitte alle vorgeschlagenen Felder bestätigen, korrigieren oder verwerfen.")
     if not c.end_date and not c.start_date:
         raise conflict("dates_missing", "Mindestens Beginn oder Ende des Vertrags muss bestätigt sein.")
     wf, steps = choose_workflow(db, c)
-    req = ApprovalRequest(tenant_id=c.tenant_id, contract_id=c.id, workflow_id=wf.id if wf else None,
-                          workflow_name=wf.name if wf else "Standardfreigabe", steps=steps, requested_by=p.id, message=body.message)
+    req = ApprovalRequest(
+        tenant_id=c.tenant_id,
+        contract_id=c.id,
+        workflow_id=wf.id if wf else None,
+        workflow_name=wf.name if wf else "Standardfreigabe",
+        steps=steps,
+        requested_by=p.id,
+        message=body.message,
+    )
     db.add(req)
     db.flush()
     db.add(ApprovalAction(request_id=req.id, step=0, actor_id=p.id, action="submitted", comment=body.message))
     c.status = "in_approval"
     _notify_step(db, c, req)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="approval.submitted", entity="contract", entity_id=c.id,
-          data={"workflow": req.workflow_name, "steps": len(steps)}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="approval.submitted",
+        entity="contract",
+        entity_id=c.id,
+        data={"workflow": req.workflow_name, "steps": len(steps)},
+        request=request,
+    )
     db.commit()
     return request_out(db, req, p.user)
 
@@ -217,8 +297,12 @@ def _get_request(db: Session, p: Principal, request_id: uuid.UUID) -> tuple[Appr
 
 
 @router.get("/approvals", response_model=list[RequestOut])
-def list_requests(scope: Literal["inbox", "mine", "all"] = "inbox", status: str | None = None, p: Principal = Depends(ANY_USER),
-                  db: Session = Depends(get_db)) -> list[RequestOut]:
+def list_requests(
+    scope: Literal["inbox", "mine", "all"] = "inbox",
+    status: str | None = None,
+    p: Principal = Depends(ANY_USER),
+    db: Session = Depends(get_db),
+) -> list[RequestOut]:
     q = select(ApprovalRequest).where(ApprovalRequest.tenant_id == p.tenant_id)
     if status:
         q = q.where(ApprovalRequest.status.in_(status.split(",")))
@@ -250,13 +334,21 @@ class DecisionIn(BaseModel):
 
 
 @router.post("/approvals/{request_id}/approve", response_model=RequestOut)
-def approve(request_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> RequestOut:
+def approve(
+    request_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> RequestOut:
     req, c = _get_request(db, p, request_id)
     allowed, behalf, reason = can_act(db, p.user, req, c)
     if not allowed:
-        raise forbidden("Sie dürfen den eigenen Vertrag nicht freigeben." if reason == "own_contract" else "Diese Freigabe liegt nicht bei Ihnen.",
-                        "approval_not_allowed")
-    db.add(ApprovalAction(request_id=req.id, step=req.current_step, actor_id=p.id, on_behalf_of=behalf, action="approved", comment=body.comment))
+        raise forbidden(
+            "Sie dürfen den eigenen Vertrag nicht freigeben." if reason == "own_contract" else "Diese Freigabe liegt nicht bei Ihnen.",
+            "approval_not_allowed",
+        )
+    db.add(
+        ApprovalAction(
+            request_id=req.id, step=req.current_step, actor_id=p.id, on_behalf_of=behalf, action="approved", comment=body.comment
+        )
+    )
     if req.current_step >= len(req.steps):
         req.status, req.decided_at = "approved", now()
         c.status = "active"
@@ -269,27 +361,49 @@ def approve(request_id: uuid.UUID, body: DecisionIn, request: Request, p: Princi
     else:
         req.current_step += 1
         _notify_step(db, c, req)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="approval.approved", entity="contract", entity_id=c.id,
-          data={"step": req.current_step, "on_behalf_of": str(behalf) if behalf else None}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="approval.approved",
+        entity="contract",
+        entity_id=c.id,
+        data={"step": req.current_step, "on_behalf_of": str(behalf) if behalf else None},
+        request=request,
+    )
     db.commit()
     return request_out(db, req, p.user)
 
 
 @router.post("/approvals/{request_id}/reject", response_model=RequestOut)
-def reject(request_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> RequestOut:
+def reject(
+    request_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> RequestOut:
     req, c = _get_request(db, p, request_id)
     allowed, behalf, _ = can_act(db, p.user, req, c)
     if not allowed:
         raise forbidden("Diese Freigabe liegt nicht bei Ihnen.", "approval_not_allowed")
     if len(body.comment.strip()) < 5:
         raise AppError(422, "comment_required", "Bitte begründen Sie die Ablehnung.")
-    db.add(ApprovalAction(request_id=req.id, step=req.current_step, actor_id=p.id, on_behalf_of=behalf, action="rejected", comment=body.comment))
+    db.add(
+        ApprovalAction(
+            request_id=req.id, step=req.current_step, actor_id=p.id, on_behalf_of=behalf, action="rejected", comment=body.comment
+        )
+    )
     req.status, req.decided_at = "rejected", now()
     c.status = "in_review"
     if c.owner_id:
         _notify(db, c, [c.owner_id], "approval_rejected", f"Abgelehnt: {c.title}", f"/app/vertraege/{c.id}")
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="approval.rejected", entity="contract", entity_id=c.id,
-          data={"step": req.current_step, "comment": body.comment[:200]}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="approval.rejected",
+        entity="contract",
+        entity_id=c.id,
+        data={"step": req.current_step, "comment": body.comment[:200]},
+        request=request,
+    )
     db.commit()
     return request_out(db, req, p.user)
 

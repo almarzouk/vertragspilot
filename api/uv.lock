@@ -2350,7 +2350,7 @@ wheels = [
 [[package]]
 name = "vertragspilot-api"
 version = "1.0.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "argon2-cffi" },

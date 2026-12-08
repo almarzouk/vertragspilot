@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -54,15 +54,35 @@ def _outs(db: Session, rows: list[Deadline], today: date) -> list[DeadlineOut]:
         cp = db.get(Counterparty, c.counterparty_id) if c.counterparty_id else None
         dept = db.get(Department, c.department_id) if c.department_id else None
         owner = db.get(User, c.owner_id) if c.owner_id else None
-        dec = db.scalar(select(DeadlineDecision).where(DeadlineDecision.deadline_id == d.id).order_by(DeadlineDecision.created_at.desc()).limit(1))
+        dec = db.scalar(
+            select(DeadlineDecision).where(DeadlineDecision.deadline_id == d.id).order_by(DeadlineDecision.created_at.desc()).limit(1)
+        )
         dec_user = db.get(User, dec.decided_by) if dec and dec.decided_by else None
-        out.append(DeadlineOut(
-            id=d.id, contract_id=c.id, contract_title=c.title, contract_reference=c.reference, counterparty_name=cp.name if cp else None,
-            department_name=dept.name if dept else None, owner_name=owner.name if owner else None, kind=d.kind, term_end=d.term_end,
-            due_on=d.due_on, send_by=d.send_by, status=d.status, days_left=(d.send_by - today).days, explanation=d.explanation,
-            notice_period=c.notice_period, notice_label=Period.parse(c.notice_period).describe() if c.notice_period else None,
-            auto_renewal_months=c.auto_renewal_months, escalated=d.escalated_at is not None, decision=dec.decision if dec else None,
-            decided_by_name=dec_user.name if dec_user else None, letter_document_id=dec.letter_document_id if dec else None))
+        out.append(
+            DeadlineOut(
+                id=d.id,
+                contract_id=c.id,
+                contract_title=c.title,
+                contract_reference=c.reference,
+                counterparty_name=cp.name if cp else None,
+                department_name=dept.name if dept else None,
+                owner_name=owner.name if owner else None,
+                kind=d.kind,
+                term_end=d.term_end,
+                due_on=d.due_on,
+                send_by=d.send_by,
+                status=d.status,
+                days_left=(d.send_by - today).days,
+                explanation=d.explanation,
+                notice_period=c.notice_period,
+                notice_label=Period.parse(c.notice_period).describe() if c.notice_period else None,
+                auto_renewal_months=c.auto_renewal_months,
+                escalated=d.escalated_at is not None,
+                decision=dec.decision if dec else None,
+                decided_by_name=dec_user.name if dec_user else None,
+                letter_document_id=dec.letter_document_id if dec else None,
+            )
+        )
     return out
 
 
@@ -92,7 +112,9 @@ def list_deadlines(
 
 
 @router.get("/deadlines/holidays")
-def holidays(year: int = Query(..., ge=2000, le=2100), p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[dict[str, str]]:
+def holidays(
+    year: int = Query(..., ge=2000, le=2100), p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> list[dict[str, str]]:
     t = db.get(Tenant, p.tenant_id)
     state = t.state_code if t else "BW"
     return [{"date": d.isoformat(), "name": n} for d, n in sorted(public_holidays(year, state).items())]
@@ -102,25 +124,51 @@ def holidays(year: int = Query(..., ge=2000, le=2100), p: Principal = Depends(AN
 def ical(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> Response:
     """iCalendar feed of the open deadlines the user may see (RFC 5545, all-day events)."""
     today = berlin_today()
-    rows = _outs(db, list(db.scalars(select(Deadline).where(Deadline.tenant_id == p.tenant_id, Deadline.status == "open",
-                                                            Deadline.contract_id.in_(visible_ids_subquery(p))).order_by(Deadline.send_by))), today)
+    rows = _outs(
+        db,
+        list(
+            db.scalars(
+                select(Deadline)
+                .where(Deadline.tenant_id == p.tenant_id, Deadline.status == "open", Deadline.contract_id.in_(visible_ids_subquery(p)))
+                .order_by(Deadline.send_by)
+            )
+        ),
+        today,
+    )
 
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
-    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")  # noqa: DTZ003
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VertragsPilot//Fristen//DE", "CALSCALE:GREGORIAN", "X-WR-CALNAME:VertragsPilot Fristen"]
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//VertragsPilot//Fristen//DE",
+        "CALSCALE:GREGORIAN",
+        "X-WR-CALNAME:VertragsPilot Fristen",
+    ]
     for d in rows:
         lines += [
-            "BEGIN:VEVENT", f"UID:{d.id}@vertragspilot", f"DTSTAMP:{stamp}",
-            f"DTSTART;VALUE=DATE:{d.send_by:%Y%m%d}", f"DTEND;VALUE=DATE:{d.send_by + timedelta(days=1):%Y%m%d}",
+            "BEGIN:VEVENT",
+            f"UID:{d.id}@vertragspilot",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{d.send_by:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{d.send_by + timedelta(days=1):%Y%m%d}",
             f"SUMMARY:{esc(('Kündigung versenden: ' if d.kind == 'notice' else 'Vertragsende: ') + d.contract_title)}",
-            f"DESCRIPTION:{esc(d.explanation)}", "BEGIN:VALARM", "TRIGGER:-P7D", "ACTION:DISPLAY", "DESCRIPTION:Vertragsfrist", "END:VALARM",
+            f"DESCRIPTION:{esc(d.explanation)}",
+            "BEGIN:VALARM",
+            "TRIGGER:-P7D",
+            "ACTION:DISPLAY",
+            "DESCRIPTION:Vertragsfrist",
+            "END:VALARM",
             "END:VEVENT",
         ]
     lines.append("END:VCALENDAR")
-    return Response("\r\n".join(lines) + "\r\n", media_type="text/calendar; charset=utf-8",
-                    headers={"Content-Disposition": 'attachment; filename="vertragsfristen.ics"'})
+    return Response(
+        "\r\n".join(lines) + "\r\n",
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="vertragsfristen.ics"'},
+    )
 
 
 @router.get("/deadlines/{deadline_id}", response_model=DeadlineOut)
@@ -135,7 +183,9 @@ def get_deadline(deadline_id: uuid.UUID, p: Principal = Depends(ANY_USER), db: S
 @router.get("/contracts/{contract_id}/deadlines", response_model=list[DeadlineOut])
 def contract_deadlines(contract_id: uuid.UUID, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[DeadlineOut]:
     get_visible(db, p, contract_id)
-    return _outs(db, list(db.scalars(select(Deadline).where(Deadline.contract_id == contract_id).order_by(Deadline.due_on.desc()))), berlin_today())
+    return _outs(
+        db, list(db.scalars(select(Deadline).where(Deadline.contract_id == contract_id).order_by(Deadline.due_on.desc()))), berlin_today()
+    )
 
 
 class DecisionIn(BaseModel):
@@ -145,7 +195,9 @@ class DecisionIn(BaseModel):
 
 
 @router.post("/deadlines/{deadline_id}/decision", response_model=DeadlineOut)
-def decide(deadline_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> DeadlineOut:
+def decide(
+    deadline_id: uuid.UUID, body: DecisionIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> DeadlineOut:
     from app.modules.templates.router import generate_document
 
     d = db.get(Deadline, deadline_id)
@@ -182,7 +234,15 @@ def decide(deadline_id: uuid.UUID, body: DecisionIn, request: Request, p: Princi
     db.flush()
     if body.decision == "renew":
         recompute(db, c, d.term_end + timedelta(days=1) if c.auto_renewal_months else today)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action=f"deadline.{body.decision}", entity="contract", entity_id=c.id,
-          data={"term_end": d.term_end.isoformat(), "comment": body.comment[:200]}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action=f"deadline.{body.decision}",
+        entity="contract",
+        entity_id=c.id,
+        data={"term_end": d.term_end.isoformat(), "comment": body.comment[:200]},
+        request=request,
+    )
     db.commit()
     return _outs(db, [d], today)[0]

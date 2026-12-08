@@ -22,7 +22,7 @@ def chunk_pages(pages: list[str]) -> list[ChunkText]:
         pos = 0
         for m in HEADING.finditer(page):
             if m.start() > pos:
-                blocks.append((heading, page[pos:m.start()]))
+                blocks.append((heading, page[pos : m.start()]))
             heading = m.group(0).strip()[:250]
             pos = m.start()
         blocks.append((heading, page[pos:]))

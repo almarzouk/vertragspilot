@@ -49,7 +49,9 @@ class DeadlineDecision(IdMixin, TimestampMixin, Base):
     decision: Mapped[str] = mapped_column(String(20))  # terminate, renew
     comment: Mapped[str] = mapped_column(Text, default="")
     decided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
-    letter_document_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("generated_documents.id", ondelete="SET NULL"))
+    letter_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("generated_documents.id", ondelete="SET NULL")
+    )
 
 
 class ApprovalWorkflow(IdMixin, TimestampMixin, Base):

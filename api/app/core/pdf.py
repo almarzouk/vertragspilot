@@ -50,7 +50,7 @@ def render_pdf(title: str, body: str, footer: str = "VertragsPilot · synthetisc
         body = body.encode("latin-1", "replace").decode("latin-1")
     pdf.add_page()
     pdf.set_font(family, size=15)
-    pdf.multi_cell(0, 8, title)
+    pdf.multi_cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
     for para in body.split("\n"):
         if para.startswith("\f"):  # explicit page break marker
@@ -60,5 +60,5 @@ def render_pdf(title: str, body: str, footer: str = "VertragsPilot · synthetisc
         pdf.set_font(family, size=11 if heading else 10)
         if heading:
             pdf.ln(2)
-        pdf.multi_cell(0, 5.4, para if para else " ")
+        pdf.multi_cell(0, 5.4, para if para else " ", new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())

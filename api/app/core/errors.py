@@ -65,8 +65,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
         errors = [
-            {"location": ".".join(str(p) for p in e["loc"]), "message": str(e["msg"]).removeprefix("Value error, ")}
-            for e in exc.errors()
+            {"location": ".".join(str(p) for p in e["loc"]), "message": str(e["msg"]).removeprefix("Value error, ")} for e in exc.errors()
         ]
         return problem(422, "validation_failed", "Bitte die markierten Felder prüfen.", errors)
 

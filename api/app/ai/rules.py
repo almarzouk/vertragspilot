@@ -33,14 +33,59 @@ class Suggestion:
 
 
 NUM_WORDS = {
-    "ein": 1, "einen": 1, "eine": 1, "einem": 1, "eines": 1, "one": 1, "zwei": 2, "two": 2, "drei": 3, "three": 3, "vier": 4, "four": 4,
-    "fünf": 5, "five": 5, "sechs": 6, "six": 6, "sieben": 7, "acht": 8, "eight": 8, "neun": 9, "zehn": 10, "zwölf": 12, "twelve": 12,
-    "achtzehn": 18, "vierundzwanzig": 24, "dreißig": 30, "thirty": 30, "sechsunddreißig": 36, "neunzig": 90, "ninety": 90,
+    "ein": 1,
+    "einen": 1,
+    "eine": 1,
+    "einem": 1,
+    "eines": 1,
+    "one": 1,
+    "zwei": 2,
+    "two": 2,
+    "drei": 3,
+    "three": 3,
+    "vier": 4,
+    "four": 4,
+    "fünf": 5,
+    "five": 5,
+    "sechs": 6,
+    "six": 6,
+    "sieben": 7,
+    "acht": 8,
+    "eight": 8,
+    "neun": 9,
+    "zehn": 10,
+    "zwölf": 12,
+    "twelve": 12,
+    "achtzehn": 18,
+    "vierundzwanzig": 24,
+    "dreißig": 30,
+    "thirty": 30,
+    "sechsunddreißig": 36,
+    "neunzig": 90,
+    "ninety": 90,
 }
 MONTHS = {
-    "januar": 1, "jänner": 1, "februar": 2, "märz": 3, "april": 4, "mai": 5, "juni": 6, "juli": 7, "august": 8, "september": 9,
-    "oktober": 10, "november": 11, "dezember": 12, "january": 1, "february": 2, "march": 3, "may": 5, "june": 6, "july": 7,
-    "october": 10, "december": 12,
+    "januar": 1,
+    "jänner": 1,
+    "februar": 2,
+    "märz": 3,
+    "april": 4,
+    "mai": 5,
+    "juni": 6,
+    "juli": 7,
+    "august": 8,
+    "september": 9,
+    "oktober": 10,
+    "november": 11,
+    "dezember": 12,
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "october": 10,
+    "december": 12,
 }
 
 DATE_NUM = r"(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})"
@@ -146,33 +191,56 @@ def extract_fields(pages: list[str], own_names: tuple[str, ...] = ()) -> list[Su
     out.append(_suggest("counterparty", hit, value, 0.8))
 
     # Start date
-    hit = _find(pages, [
-        rf"(?:Vertragsbeginn|Beginn des Vertrages|Mietbeginn)\s*(?:ist|:)?\s*(?:der|am)?\s*{ANY_DATE}",
-        rf"(?:beginnt|tritt)\s+(?:am|mit Wirkung zum|zum)\s+{ANY_DATE}",
-        rf"(?:commences|shall commence|effective)\s+(?:on|as of)\s+{ANY_DATE}",
-    ])
+    hit = _find(
+        pages,
+        [
+            rf"(?:Vertragsbeginn|Beginn des Vertrages|Mietbeginn)\s*(?:ist|:)?\s*(?:der|am)?\s*{ANY_DATE}",
+            rf"(?:beginnt|tritt)\s+(?:am|mit Wirkung zum|zum)\s+{ANY_DATE}",
+            rf"(?:commences|shall commence|effective)\s+(?:on|as of)\s+{ANY_DATE}",
+        ],
+    )
     d = parse_date(hit[0].group(0)) if hit else None
     out.append(_suggest("start_date", hit, d.isoformat() if d else None, 0.9))
 
     # End date (explicit only; a term in months is left to the person, the model does not compute dates)
-    hit = _find(pages, [
-        rf"(?:endet|läuft)\s+(?:am|bis zum|zum)\s+{ANY_DATE}",
-        rf"(?:Vertragsende|Ende der (?:Grund)?laufzeit|Laufzeit bis)\s*(?:ist|:)?\s*(?:der|zum|am)?\s*{ANY_DATE}",
-        rf"bis\s+(?:zum|einschließlich)\s+{ANY_DATE}\s+(?:fest\s+)?(?:abgeschlossen|geschlossen)",
-        rf"(?:expires|terminates|shall end|ends)\s+on\s+{ANY_DATE}",
-    ])
+    hit = _find(
+        pages,
+        [
+            rf"(?:endet|läuft)\s+(?:am|bis zum|zum)\s+{ANY_DATE}",
+            rf"(?:Vertragsende|Ende der (?:Grund)?laufzeit|Laufzeit bis)\s*(?:ist|:)?\s*(?:der|zum|am)?\s*{ANY_DATE}",
+            rf"bis\s+(?:zum|einschließlich)\s+{ANY_DATE}\s+(?:fest\s+)?(?:abgeschlossen|geschlossen)",
+            rf"(?:expires|terminates|shall end|ends)\s+on\s+{ANY_DATE}",
+        ],
+    )
     d = parse_date(hit[0].group(0)) if hit else None
     out.append(_suggest("end_date", hit, d.isoformat() if d else None, 0.9))
 
     # Notice period
-    unit_map = {"monat": "M", "monate": "M", "monaten": "M", "month": "M", "months": "M", "woche": "W", "wochen": "W",
-                "week": "W", "weeks": "W", "tag": "D", "tage": "D", "tagen": "D", "day": "D", "days": "D"}
-    hit = _find(pages, [
-        rf"Kündigungsfrist\s+(?:von|beträgt|:)\s*(?:jeweils\s+)?{NUM}\s+(Monat(?:en|e)?|Woche(?:n)?|Tag(?:en|e)?)",
-        rf"(?:mit einer Frist von|unter Einhaltung einer (?:Kündigungs)?frist von)\s+{NUM}\s+(Monat(?:en|e)?|Woche(?:n)?|Tag(?:en|e)?)",
-        rf"(?:notice period of|upon|with)\s+{NUM}\s+(months?|weeks?|days?)['’]?\s+(?:prior\s+)?(?:written\s+)?notice",
-        rf"notice period of\s+{NUM}\s+(months?|weeks?|days?)",
-    ])
+    unit_map = {
+        "monat": "M",
+        "monate": "M",
+        "monaten": "M",
+        "month": "M",
+        "months": "M",
+        "woche": "W",
+        "wochen": "W",
+        "week": "W",
+        "weeks": "W",
+        "tag": "D",
+        "tage": "D",
+        "tagen": "D",
+        "day": "D",
+        "days": "D",
+    }
+    hit = _find(
+        pages,
+        [
+            rf"Kündigungsfrist\s+(?:von|beträgt|:)\s*(?:jeweils\s+)?{NUM}\s+(Monat(?:en|e)?|Woche(?:n)?|Tag(?:en|e)?)",
+            rf"(?:mit einer Frist von|unter Einhaltung einer (?:Kündigungs)?frist von)\s+{NUM}\s+(Monat(?:en|e)?|Woche(?:n)?|Tag(?:en|e)?)",
+            rf"(?:notice period of|upon|with)\s+{NUM}\s+(months?|weeks?|days?)['’]?\s+(?:prior\s+)?(?:written\s+)?notice",
+            rf"notice period of\s+{NUM}\s+(months?|weeks?|days?)",
+        ],
+    )
     value = None
     if hit:
         n = parse_number(hit[0].group(1))
@@ -182,11 +250,14 @@ def extract_fields(pages: list[str], own_names: tuple[str, ...] = ()) -> list[Su
     out.append(_suggest("notice_period", hit, value, 0.85))
 
     # Automatic renewal
-    hit = _find(pages, [
-        rf"verlängert sich\s+(?:der Vertrag\s+)?(?:automatisch|stillschweigend|jeweils)?\s*(?:jeweils\s+)?um\s+(?:weitere\s+|ein weiteres\s+|jeweils\s+)?{NUM}\s+(Monat(?:e|en)?|Jahr(?:e|en)?)",
-        r"verlängert sich\s+(?:der Vertrag\s+)?(?:automatisch|stillschweigend|jeweils)?\s*(?:jeweils\s+)?um\s+(ein weiteres)\s+(Jahr)",
-        rf"(?:automatically\s+)?renew(?:s|ed)?\s+(?:automatically\s+)?for\s+(?:successive|additional|further)\s+(?:periods|terms)\s+of\s+{NUM}\s+(months?|years?)",
-    ])
+    hit = _find(
+        pages,
+        [
+            rf"verlängert sich\s+(?:der Vertrag\s+)?(?:automatisch|stillschweigend|jeweils)?\s*(?:jeweils\s+)?um\s+(?:weitere\s+|ein weiteres\s+|jeweils\s+)?{NUM}\s+(Monat(?:e|en)?|Jahr(?:e|en)?)",
+            r"verlängert sich\s+(?:der Vertrag\s+)?(?:automatisch|stillschweigend|jeweils)?\s*(?:jeweils\s+)?um\s+(ein weiteres)\s+(Jahr)",
+            rf"(?:automatically\s+)?renew(?:s|ed)?\s+(?:automatically\s+)?for\s+(?:successive|additional|further)\s+(?:periods|terms)\s+of\s+{NUM}\s+(months?|years?)",
+        ],
+    )
     value = None
     if hit:
         raw = hit[0].group(1).lower()
@@ -196,36 +267,50 @@ def extract_fields(pages: list[str], own_names: tuple[str, ...] = ()) -> list[Su
             value = str(n * 12 if unit.startswith(("jahr", "year")) else n)
         out.append(_suggest("auto_renewal", hit, value, 0.85))
     else:
-        none_hit = _find(pages, [r"verlängert sich nicht|endet automatisch|ohne dass es einer Kündigung bedarf|does not renew|shall not renew"])
+        none_hit = _find(
+            pages, [r"verlängert sich nicht|endet automatisch|ohne dass es einer Kündigung bedarf|does not renew|shall not renew"]
+        )
         out.append(_suggest("auto_renewal", none_hit, "0", 0.75) if none_hit else Suggestion("auto_renewal", None, 0.0))
 
     # Contract value
-    hit = _find(pages, [
-        r"(?:Vergütung|Entgelt|Gesamtwert|Gesamtvergütung|Nettomiete|Miete|Lizenzgebühr|Pauschale|Auftragswert|Preis)[^.\n]{0,120}?(?:EUR|€|Euro)\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
-        r"(?:Vergütung|Entgelt|Gesamtwert|Gesamtvergütung|Nettomiete|Miete|Lizenzgebühr|Pauschale|Auftragswert|Preis)[^.\n]{0,120}?(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:EUR|€|Euro)",
-        r"(?:fee|price|remuneration|consideration)[^.\n]{0,120}?(?:EUR|€)\s*(\d{1,3}(?:,\d{3})*\.\d{2})",
-    ])
+    hit = _find(
+        pages,
+        [
+            r"(?:Vergütung|Entgelt|Gesamtwert|Gesamtvergütung|Nettomiete|Miete|Lizenzgebühr|Pauschale|Auftragswert|Preis)[^.\n]{0,120}?(?:EUR|€|Euro)\s*(\d{1,3}(?:\.\d{3})*,\d{2})",
+            r"(?:Vergütung|Entgelt|Gesamtwert|Gesamtvergütung|Nettomiete|Miete|Lizenzgebühr|Pauschale|Auftragswert|Preis)[^.\n]{0,120}?(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:EUR|€|Euro)",
+            r"(?:fee|price|remuneration|consideration)[^.\n]{0,120}?(?:EUR|€)\s*(\d{1,3}(?:,\d{3})*\.\d{2})",
+        ],
+    )
     value = None
     if hit:
         cents = parse_amount_cents(hit[0].group(1))
         window = hit[2][max(0, hit[0].start() - 40) : hit[0].end() + 60].lower()
-        period = "year" if re.search(r"annual fee|jährlich|pro jahr|p\.\s?a\.|per annum|annual|je kalenderjahr", window) else (
-            "month" if re.search(r"monatlich|pro monat|per month|monthly", window) else "total")
+        period = (
+            "year"
+            if re.search(r"annual fee|jährlich|pro jahr|p\.\s?a\.|per annum|annual|je kalenderjahr", window)
+            else ("month" if re.search(r"monatlich|pro monat|per month|monthly", window) else "total")
+        )
         if cents:
             value = f"{cents}|{period}"
     out.append(_suggest("contract_value", hit, value, 0.8))
 
     # Governing law
-    hit = _find(pages, [
-        r"(?:Es gilt|unterliegt|Anwendbar ist)\s+(?:ausschließlich\s+)?(das Recht der Bundesrepublik Deutschland|deutsche[sm]? Recht|das Recht der Schweiz|schweizerische[sm]? Recht|österreichische[sm]? Recht|das Recht des Staates New York|niederländische[sm]? Recht)",
-        r"governed by (?:and construed in accordance with )?the laws? of ([A-Za-z ]{3,40}?)(?:[.,]|\s+without)",
-    ])
+    hit = _find(
+        pages,
+        [
+            r"(?:Es gilt|unterliegt|Anwendbar ist)\s+(?:ausschließlich\s+)?(das Recht der Bundesrepublik Deutschland|deutsche[sm]? Recht|das Recht der Schweiz|schweizerische[sm]? Recht|österreichische[sm]? Recht|das Recht des Staates New York|niederländische[sm]? Recht)",
+            r"governed by (?:and construed in accordance with )?the laws? of ([A-Za-z ]{3,40}?)(?:[.,]|\s+without)",
+        ],
+    )
     out.append(_suggest("governing_law", hit, _norm_law(hit[0].group(1)) if hit else None, 0.9))
 
     # Jurisdiction
-    hit = _find(pages, [
-        r"Gerichtsstand\s+(?:ist|für alle Streitigkeiten[^.]{0,80}?ist)\s+([A-ZÄÖÜ][a-zäöüß]+(?:\s+am\s+Main|\s+\(Schweiz\))?)",
-        r"courts? of ([A-Z][a-zA-Z ]{2,30}?)(?:[.,]|\s+shall)",
-    ])
+    hit = _find(
+        pages,
+        [
+            r"Gerichtsstand\s+(?:ist|für alle Streitigkeiten[^.]{0,80}?ist)\s+([A-ZÄÖÜ][a-zäöüß]+(?:\s+am\s+Main|\s+\(Schweiz\))?)",
+            r"courts? of ([A-Z][a-zA-Z ]{2,30}?)(?:[.,]|\s+shall)",
+        ],
+    )
     out.append(_suggest("jurisdiction", hit, hit[0].group(1).strip() if hit else None, 0.85))
     return out

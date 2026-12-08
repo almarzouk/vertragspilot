@@ -74,7 +74,9 @@ def demo_guard(request: Request, user: User) -> None:
         return
     if any(p.match(request.url.path) for p in DEMO_ALLOWED):
         return
-    raise AppError(403, "demo_read_only", "Dieses Demo-Konto ist schreibgeschützt. Sie können alles ansehen und Fragen stellen, aber nichts ändern.")
+    raise AppError(
+        403, "demo_read_only", "Dieses Demo-Konto ist schreibgeschützt. Sie können alles ansehen und Fragen stellen, aber nichts ändern."
+    )
 
 
 def current_principal(request: Request, db: Session = Depends(get_db)) -> Principal:

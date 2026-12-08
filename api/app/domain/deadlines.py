@@ -43,8 +43,10 @@ class Period:
         return f"{self.amount}{self.unit}"
 
     def describe(self, lang: str = "de") -> str:
-        names = {"de": {"D": ("Tag", "Tage"), "W": ("Woche", "Wochen"), "M": ("Monat", "Monate")},
-                 "en": {"D": ("day", "days"), "W": ("week", "weeks"), "M": ("month", "months")}}[lang]
+        names = {
+            "de": {"D": ("Tag", "Tage"), "W": ("Woche", "Wochen"), "M": ("Monat", "Monate")},
+            "en": {"D": ("day", "days"), "W": ("week", "weeks"), "M": ("month", "months")},
+        }[lang]
         one, many = names[self.unit]
         return f"{self.amount} {one if self.amount == 1 else many}"
 

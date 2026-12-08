@@ -64,8 +64,18 @@ def _rule_out(db: Session, r: RiskRule) -> RuleOut:
     from sqlalchemy import func
 
     n = db.scalar(select(func.count()).select_from(RiskFinding).where(RiskFinding.rule_id == r.id, RiskFinding.status == "open")) or 0
-    return RuleOut(id=r.id, name=r.name, kind=r.kind, params=r.params, severity=r.severity, message=r.message,
-                   contract_type_ids=list(r.contract_type_ids), is_active=r.is_active, created_at=r.created_at, open_findings=n)
+    return RuleOut(
+        id=r.id,
+        name=r.name,
+        kind=r.kind,
+        params=r.params,
+        severity=r.severity,
+        message=r.message,
+        contract_type_ids=list(r.contract_type_ids),
+        is_active=r.is_active,
+        created_at=r.created_at,
+        open_findings=n,
+    )
 
 
 @router.get("/risk-rules", response_model=list[RuleOut])
@@ -76,10 +86,28 @@ def list_rules(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) 
 @router.post("/risk-rules", response_model=RuleOut, status_code=201)
 def create_rule(body: RuleIn, request: Request, p: Principal = Depends(LEGAL), db: Session = Depends(get_db)) -> RuleOut:
     _validate_rule(body)
-    r = RiskRule(tenant_id=p.tenant_id, name=body.name, kind=body.kind, params=body.params, severity=body.severity, message=body.message,
-                 contract_type_ids=[str(x) for x in body.contract_type_ids], is_active=body.is_active, created_by=p.id)
+    r = RiskRule(
+        tenant_id=p.tenant_id,
+        name=body.name,
+        kind=body.kind,
+        params=body.params,
+        severity=body.severity,
+        message=body.message,
+        contract_type_ids=[str(x) for x in body.contract_type_ids],
+        is_active=body.is_active,
+        created_by=p.id,
+    )
     db.add(r)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="risk_rule.created", entity="risk_rule", entity_id=r.id, data={"name": r.name}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="risk_rule.created",
+        entity="risk_rule",
+        entity_id=r.id,
+        data={"name": r.name},
+        request=request,
+    )
     db.commit()
     return _rule_out(db, r)
 
@@ -92,7 +120,9 @@ def _get_rule(db: Session, p: Principal, rule_id: uuid.UUID) -> RiskRule:
 
 
 @router.put("/risk-rules/{rule_id}", response_model=RuleOut)
-def update_rule(rule_id: uuid.UUID, body: RuleIn, request: Request, p: Principal = Depends(LEGAL), db: Session = Depends(get_db)) -> RuleOut:
+def update_rule(
+    rule_id: uuid.UUID, body: RuleIn, request: Request, p: Principal = Depends(LEGAL), db: Session = Depends(get_db)
+) -> RuleOut:
     r = _get_rule(db, p, rule_id)
     _validate_rule(body)
     r.name, r.kind, r.params, r.severity, r.message = body.name, body.kind, body.params, body.severity, body.message
@@ -105,7 +135,16 @@ def update_rule(rule_id: uuid.UUID, body: RuleIn, request: Request, p: Principal
 @router.delete("/risk-rules/{rule_id}", status_code=204)
 def delete_rule(rule_id: uuid.UUID, request: Request, p: Principal = Depends(LEGAL), db: Session = Depends(get_db)) -> Response:
     r = _get_rule(db, p, rule_id)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="risk_rule.deleted", entity="risk_rule", entity_id=r.id, data={"name": r.name}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="risk_rule.deleted",
+        entity="risk_rule",
+        entity_id=r.id,
+        data={"name": r.name},
+        request=request,
+    )
     db.delete(r)
     db.commit()
     return Response(status_code=204)
@@ -121,7 +160,9 @@ def rescan(request: Request, p: Principal = Depends(LEGAL), db: Session = Depend
     """Apply the current rules to every contract of the tenant (after a rule changed)."""
     n_c = n_f = 0
     for c in db.scalars(select(Contract).where(Contract.tenant_id == p.tenant_id)):
-        v = db.scalar(select(ContractVersion).where(ContractVersion.contract_id == c.id).order_by(ContractVersion.version_no.desc()).limit(1))
+        v = db.scalar(
+            select(ContractVersion).where(ContractVersion.contract_id == c.id).order_by(ContractVersion.version_no.desc()).limit(1)
+        )
         if v:
             n_f += run_risks(db, c, v, pages_of(db, v.id))
             n_c += 1
@@ -154,9 +195,23 @@ def _findings(db: Session, rows: list[RiskFinding]) -> list[FindingOut]:
         u = db.get(User, f.resolved_by) if f.resolved_by else None
         if c is None:
             continue
-        out.append(FindingOut(id=f.id, contract_id=c.id, contract_title=c.title, contract_reference=c.reference, rule_name=r.name if r else None,
-                              severity=f.severity, message=f.message, quote=f.quote, page_no=f.page_no, status=f.status,
-                              resolution_note=f.resolution_note, resolved_by_name=u.name if u else None, created_at=f.created_at))
+        out.append(
+            FindingOut(
+                id=f.id,
+                contract_id=c.id,
+                contract_title=c.title,
+                contract_reference=c.reference,
+                rule_name=r.name if r else None,
+                severity=f.severity,
+                message=f.message,
+                quote=f.quote,
+                page_no=f.page_no,
+                status=f.status,
+                resolution_note=f.resolution_note,
+                resolved_by_name=u.name if u else None,
+                created_at=f.created_at,
+            )
+        )
     return out
 
 
@@ -164,7 +219,9 @@ SEV = {"high": 0, "medium": 1, "low": 2}
 
 
 @router.get("/risks", response_model=list[FindingOut])
-def list_findings(status: str = "open", severity: str | None = None, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[FindingOut]:
+def list_findings(
+    status: str = "open", severity: str | None = None, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> list[FindingOut]:
     q = select(RiskFinding).where(RiskFinding.tenant_id == p.tenant_id, RiskFinding.contract_id.in_(visible_ids_subquery(p)))
     if status != "all":
         q = q.where(RiskFinding.status.in_(status.split(",")))
@@ -177,7 +234,10 @@ def list_findings(status: str = "open", severity: str | None = None, p: Principa
 @router.get("/contracts/{contract_id}/risks", response_model=list[FindingOut])
 def contract_findings(contract_id: uuid.UUID, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[FindingOut]:
     get_visible(db, p, contract_id)
-    rows = sorted(db.scalars(select(RiskFinding).where(RiskFinding.contract_id == contract_id)), key=lambda f: (f.status != "open", SEV.get(f.severity, 9)))
+    rows = sorted(
+        db.scalars(select(RiskFinding).where(RiskFinding.contract_id == contract_id)),
+        key=lambda f: (f.status != "open", SEV.get(f.severity, 9)),
+    )
     return _findings(db, rows)
 
 
@@ -187,7 +247,9 @@ class FindingUpdate(BaseModel):
 
 
 @router.post("/risks/{finding_id}/status", response_model=FindingOut)
-def update_finding(finding_id: uuid.UUID, body: FindingUpdate, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> FindingOut:
+def update_finding(
+    finding_id: uuid.UUID, body: FindingUpdate, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> FindingOut:
     f = db.get(RiskFinding, finding_id)
     if f is None or f.tenant_id != p.tenant_id:
         raise not_found("Hinweis")
@@ -199,8 +261,16 @@ def update_finding(finding_id: uuid.UUID, body: FindingUpdate, request: Request,
     if body.status != "open" and len(body.note.strip()) < 3:
         raise AppError(422, "note_required", "Bitte kurz begründen.")
     f.status, f.resolution_note, f.resolved_by = body.status, body.note, p.id if body.status != "open" else None
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action=f"risk.{body.status}", entity="contract", entity_id=c.id,
-          data={"message": f.message[:120], "note": body.note[:200]}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action=f"risk.{body.status}",
+        entity="contract",
+        entity_id=c.id,
+        data={"message": f.message[:120], "note": body.note[:200]},
+        request=request,
+    )
     db.commit()
     return _findings(db, [f])[0]
 
@@ -268,14 +338,35 @@ def ensure_tasks(db: Session, o: Obligation, horizon: date) -> None:
 def _obl_out(db: Session, o: Obligation) -> ObligationOut:
     c = db.get(Contract, o.contract_id)
     u = db.get(User, o.responsible_id) if o.responsible_id else None
-    open_tasks = list(db.scalars(select(ObligationTask.due_on).where(ObligationTask.obligation_id == o.id, ObligationTask.status == "open").order_by(ObligationTask.due_on)))
-    return ObligationOut(id=o.id, contract_id=o.contract_id, contract_title=c.title if c else "", title=o.title, description=o.description,
-                         recurrence=o.recurrence, first_due_on=o.first_due_on, responsible_id=o.responsible_id, responsible_name=u.name if u else None,
-                         source=o.source, quote=o.quote, page_no=o.page_no, next_due_on=open_tasks[0] if open_tasks else None, open_tasks=len(open_tasks))
+    open_tasks = list(
+        db.scalars(
+            select(ObligationTask.due_on)
+            .where(ObligationTask.obligation_id == o.id, ObligationTask.status == "open")
+            .order_by(ObligationTask.due_on)
+        )
+    )
+    return ObligationOut(
+        id=o.id,
+        contract_id=o.contract_id,
+        contract_title=c.title if c else "",
+        title=o.title,
+        description=o.description,
+        recurrence=o.recurrence,
+        first_due_on=o.first_due_on,
+        responsible_id=o.responsible_id,
+        responsible_name=u.name if u else None,
+        source=o.source,
+        quote=o.quote,
+        page_no=o.page_no,
+        next_due_on=open_tasks[0] if open_tasks else None,
+        open_tasks=len(open_tasks),
+    )
 
 
 @router.get("/obligations", response_model=list[ObligationOut])
-def list_obligations(contract_id: uuid.UUID | None = None, mine: bool = False, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[ObligationOut]:
+def list_obligations(
+    contract_id: uuid.UUID | None = None, mine: bool = False, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> list[ObligationOut]:
     q = select(Obligation).where(Obligation.tenant_id == p.tenant_id, Obligation.contract_id.in_(visible_ids_subquery(p)))
     if contract_id:
         q = q.where(Obligation.contract_id == contract_id)
@@ -285,30 +376,61 @@ def list_obligations(contract_id: uuid.UUID | None = None, mine: bool = False, p
 
 
 @router.post("/obligations", response_model=ObligationOut, status_code=201)
-def create_obligation(body: ObligationIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> ObligationOut:
+def create_obligation(
+    body: ObligationIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> ObligationOut:
     c = get_editable(db, p, body.contract_id)
     if body.responsible_id:
         u = db.get(User, body.responsible_id)
         if u is None or u.tenant_id != p.tenant_id:
             raise AppError(422, "invalid_reference", "Unbekannte Person.")
-    o = Obligation(tenant_id=p.tenant_id, contract_id=c.id, title=body.title, description=body.description, recurrence=body.recurrence,
-                   first_due_on=body.first_due_on, responsible_id=body.responsible_id or c.owner_id, quote=body.quote, page_no=body.page_no,
-                   source="extracted" if body.quote else "manual")
+    o = Obligation(
+        tenant_id=p.tenant_id,
+        contract_id=c.id,
+        title=body.title,
+        description=body.description,
+        recurrence=body.recurrence,
+        first_due_on=body.first_due_on,
+        responsible_id=body.responsible_id or c.owner_id,
+        quote=body.quote,
+        page_no=body.page_no,
+        source="extracted" if body.quote else "manual",
+    )
     db.add(o)
     db.flush()
     ensure_tasks(db, o, berlin_today().replace(year=berlin_today().year + 1))
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="obligation.created", entity="contract", entity_id=c.id, data={"title": o.title}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="obligation.created",
+        entity="contract",
+        entity_id=c.id,
+        data={"title": o.title},
+        request=request,
+    )
     db.commit()
     return _obl_out(db, o)
 
 
 @router.delete("/obligations/{obligation_id}", status_code=204)
-def delete_obligation(obligation_id: uuid.UUID, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> Response:
+def delete_obligation(
+    obligation_id: uuid.UUID, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> Response:
     o = db.get(Obligation, obligation_id)
     if o is None or o.tenant_id != p.tenant_id:
         raise not_found("Pflicht")
     get_editable(db, p, o.contract_id)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="obligation.deleted", entity="contract", entity_id=o.contract_id, data={"title": o.title}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="obligation.deleted",
+        entity="contract",
+        entity_id=o.contract_id,
+        data={"title": o.title},
+        request=request,
+    )
     db.delete(o)
     db.commit()
     return Response(status_code=204)
@@ -322,16 +444,31 @@ def _task_outs(db: Session, rows: list[ObligationTask], today: date) -> list[Tas
             continue
         c = db.get(Contract, o.contract_id)
         u = db.get(User, o.responsible_id) if o.responsible_id else None
-        out.append(TaskOut(id=t.id, obligation_id=o.id, obligation_title=o.title, contract_id=o.contract_id, contract_title=c.title if c else "",
-                           responsible_name=u.name if u else None, due_on=t.due_on, status=t.status, done_at=t.done_at, note=t.note,
-                           days_left=(t.due_on - today).days))
+        out.append(
+            TaskOut(
+                id=t.id,
+                obligation_id=o.id,
+                obligation_title=o.title,
+                contract_id=o.contract_id,
+                contract_title=c.title if c else "",
+                responsible_name=u.name if u else None,
+                due_on=t.due_on,
+                status=t.status,
+                done_at=t.done_at,
+                note=t.note,
+                days_left=(t.due_on - today).days,
+            )
+        )
     return out
 
 
 @router.get("/obligation-tasks", response_model=list[TaskOut])
 def list_tasks(status: str = "open", mine: bool = False, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[TaskOut]:
-    q = (select(ObligationTask).join(Obligation, Obligation.id == ObligationTask.obligation_id)
-         .where(Obligation.tenant_id == p.tenant_id, Obligation.contract_id.in_(visible_ids_subquery(p))))
+    q = (
+        select(ObligationTask)
+        .join(Obligation, Obligation.id == ObligationTask.obligation_id)
+        .where(Obligation.tenant_id == p.tenant_id, Obligation.contract_id.in_(visible_ids_subquery(p)))
+    )
     if status != "all":
         q = q.where(ObligationTask.status == status)
     if mine:
@@ -344,7 +481,9 @@ class TaskDoneIn(BaseModel):
 
 
 @router.post("/obligation-tasks/{task_id}/done", response_model=TaskOut)
-def complete_task(task_id: uuid.UUID, body: TaskDoneIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> TaskOut:
+def complete_task(
+    task_id: uuid.UUID, body: TaskDoneIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> TaskOut:
     t = db.get(ObligationTask, task_id)
     o = db.get(Obligation, t.obligation_id) if t else None
     if t is None or o is None or o.tenant_id != p.tenant_id:
@@ -355,7 +494,15 @@ def complete_task(task_id: uuid.UUID, body: TaskDoneIn, request: Request, p: Pri
     if t.status == "done":
         raise conflict("already_done", "Bereits erledigt.")
     t.status, t.done_at, t.done_by, t.note = "done", now(), p.id, body.note
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="obligation.task_done", entity="contract", entity_id=c.id,
-          data={"title": o.title, "due_on": t.due_on.isoformat()}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="obligation.task_done",
+        entity="contract",
+        entity_id=c.id,
+        data={"title": o.title, "due_on": t.due_on.isoformat()},
+        request=request,
+    )
     db.commit()
     return _task_outs(db, [t], berlin_today())[0]

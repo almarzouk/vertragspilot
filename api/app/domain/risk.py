@@ -95,7 +95,6 @@ def evaluate(
             value, quote, page = fields.get("governing_law", (None, "", None))
             if value and value != "DE":
                 out.append(Finding(r.id, r.severity, r.message, quote, page))
-        elif r.kind == "missing_dpa":
-            if requires_dpa and not _sentence_hit(pages, DPA_PATTERN):
-                out.append(Finding(r.id, r.severity, r.message, "", None))
+        elif r.kind == "missing_dpa" and requires_dpa and not _sentence_hit(pages, DPA_PATTERN):
+            out.append(Finding(r.id, r.severity, r.message, "", None))
     return out

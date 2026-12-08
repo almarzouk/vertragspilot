@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # Demo mode: demo accounts are read-only and the data is reset every night.
     demo_mode: bool = False
     demo_reset_time: str = "05:10"  # Europe/Berlin
-    demo_password: str = "Demo-VertragsPilot-2026"
+    demo_password: str = "Demo-VertragsPilot-2026"  # noqa: S105 - public demo password, read-only accounts
     seed_private_password: str = ""  # password of the private (writable) accounts; empty = random, printed once
 
     # AI: provider behind an interface; "stub" is deterministic and needs no key.

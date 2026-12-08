@@ -32,22 +32,41 @@ def recompute(db: Session, c: Contract, today: date | None = None) -> Deadline |
     tenant = db.get(Tenant, c.tenant_id)
     state = tenant.state_code if tenant else "BW"
     if c.notice_period:
-        nd = compute_notice_deadline(start=c.start_date, end=c.end_date, notice=c.notice_period,
-                                     renewal_months=c.auto_renewal_months, today=today, state=state,
-                                     extra_holidays=company_days(db, state))
+        nd = compute_notice_deadline(
+            start=c.start_date,
+            end=c.end_date,
+            notice=c.notice_period,
+            renewal_months=c.auto_renewal_months,
+            today=today,
+            state=state,
+            extra_holidays=company_days(db, state),
+        )
         if not c.auto_renewal_months and nd.due_on < today:
             return None
         # Already decided for this term? then nothing open.
         if db.scalar(select(Deadline.id).where(Deadline.contract_id == c.id, Deadline.term_end == nd.term_end, Deadline.status != "open")):
             return None
-        d = Deadline(tenant_id=c.tenant_id, contract_id=c.id, kind="notice", term_end=nd.term_end, due_on=nd.due_on,
-                     send_by=nd.send_by, explanation=nd.explanation)
+        d = Deadline(
+            tenant_id=c.tenant_id,
+            contract_id=c.id,
+            kind="notice",
+            term_end=nd.term_end,
+            due_on=nd.due_on,
+            send_by=nd.send_by,
+            explanation=nd.explanation,
+        )
     else:
         if c.end_date < today:
             return None
-        d = Deadline(tenant_id=c.tenant_id, contract_id=c.id, kind="term_end", term_end=c.end_date, due_on=c.end_date,
-                     send_by=previous_business_day(c.end_date, state),
-                     explanation=f"Vertrag endet am {c.end_date:%d.%m.%Y}. Keine Kündigungsfrist bestätigt.")
+        d = Deadline(
+            tenant_id=c.tenant_id,
+            contract_id=c.id,
+            kind="term_end",
+            term_end=c.end_date,
+            due_on=c.end_date,
+            send_by=previous_business_day(c.end_date, state),
+            explanation=f"Vertrag endet am {c.end_date:%d.%m.%Y}. Keine Kündigungsfrist bestätigt.",
+        )
     db.add(d)
     return d
 
@@ -82,23 +101,42 @@ def run_daily(db: Session, today: date | None = None) -> dict[str, int]:
             continue
         if c.owner_id:
             for stage in reminder_due(d.send_by, stages, today):
-                exists = db.scalar(select(Reminder.id).where(Reminder.deadline_id == d.id, Reminder.days_before == stage, Reminder.user_id == c.owner_id))
+                exists = db.scalar(
+                    select(Reminder.id).where(Reminder.deadline_id == d.id, Reminder.days_before == stage, Reminder.user_id == c.owner_id)
+                )
                 if exists:
                     continue
                 db.add(Reminder(deadline_id=d.id, user_id=c.owner_id, days_before=stage, sent_at=now()))
-                db.add(Notification(tenant_id=d.tenant_id, user_id=c.owner_id, kind="deadline_reminder",
-                                    title=f"Kündigungsfrist in {(d.send_by - today).days} Tagen: {c.title}",
-                                    body=d.explanation, link=f"/app/vertraege/{c.id}?tab=fristen"))
+                db.add(
+                    Notification(
+                        tenant_id=d.tenant_id,
+                        user_id=c.owner_id,
+                        kind="deadline_reminder",
+                        title=f"Kündigungsfrist in {(d.send_by - today).days} Tagen: {c.title}",
+                        body=d.explanation,
+                        link=f"/app/vertraege/{c.id}?tab=fristen",
+                    )
+                )
                 stats["reminders"] += 1
                 break  # one notification per day is enough; older stages are marked when they come due
         if d.escalated_at is None and (d.send_by - today).days <= esc_days:
-            recipients = db.scalars(select(User).where(User.tenant_id == d.tenant_id, User.role.in_(("management", "legal")),
-                                                       User.is_active.is_(True), User.is_demo.is_(False))).all()
+            recipients = db.scalars(
+                select(User).where(
+                    User.tenant_id == d.tenant_id, User.role.in_(("management", "legal")), User.is_active.is_(True), User.is_demo.is_(False)
+                )
+            ).all()
             for u in recipients[:10]:
                 db.add(Reminder(deadline_id=d.id, user_id=u.id, days_before=-1, sent_at=now(), channel="escalation"))
-                db.add(Notification(tenant_id=d.tenant_id, user_id=u.id, kind="deadline_escalation",
-                                    title=f"Eskalation: keine Entscheidung zu {c.title}",
-                                    body=f"Versand bis {d.send_by:%d.%m.%Y}. {d.explanation}", link=f"/app/vertraege/{c.id}?tab=fristen"))
+                db.add(
+                    Notification(
+                        tenant_id=d.tenant_id,
+                        user_id=u.id,
+                        kind="deadline_escalation",
+                        title=f"Eskalation: keine Entscheidung zu {c.title}",
+                        body=f"Versand bis {d.send_by:%d.%m.%Y}. {d.explanation}",
+                        link=f"/app/vertraege/{c.id}?tab=fristen",
+                    )
+                )
             d.escalated_at = now()
             stats["escalations"] += 1
     return stats

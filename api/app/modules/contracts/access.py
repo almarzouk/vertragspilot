@@ -44,8 +44,13 @@ def can_edit(db: Session, p: Principal, c: Contract) -> bool:
         return True
     if p.role == "owner" and (c.owner_id == p.id or (p.department_id and c.department_id == p.department_id)):
         return True
-    return bool(db.scalar(select(ContractPermission.id).where(
-        ContractPermission.contract_id == c.id, ContractPermission.user_id == p.id, ContractPermission.can_edit.is_(True))))
+    return bool(
+        db.scalar(
+            select(ContractPermission.id).where(
+                ContractPermission.contract_id == c.id, ContractPermission.user_id == p.id, ContractPermission.can_edit.is_(True)
+            )
+        )
+    )
 
 
 def get_editable(db: Session, p: Principal, contract_id: uuid.UUID) -> Contract:

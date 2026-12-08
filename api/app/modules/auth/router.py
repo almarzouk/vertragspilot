@@ -54,9 +54,18 @@ class MeOut(BaseModel):
 
 def _set_cookies(resp: Response, access: str, refresh: str) -> None:
     s = get_settings()
-    resp.set_cookie(ACCESS_COOKIE, access, max_age=int(ACCESS_TTL.total_seconds()), httponly=True, secure=s.cookie_secure, samesite="lax", path="/")
-    resp.set_cookie(REFRESH_COOKIE, refresh, max_age=int(REFRESH_TTL.total_seconds()), httponly=True, secure=s.cookie_secure,
-                    samesite="lax", path="/api/v1/auth")
+    resp.set_cookie(
+        ACCESS_COOKIE, access, max_age=int(ACCESS_TTL.total_seconds()), httponly=True, secure=s.cookie_secure, samesite="lax", path="/"
+    )
+    resp.set_cookie(
+        REFRESH_COOKIE,
+        refresh,
+        max_age=int(REFRESH_TTL.total_seconds()),
+        httponly=True,
+        secure=s.cookie_secure,
+        samesite="lax",
+        path="/api/v1/auth",
+    )
 
 
 def _issue(db: Session, resp: Response, user: User, family: uuid.UUID | None = None) -> None:
@@ -69,9 +78,17 @@ def me_out(db: Session, u: User) -> MeOut:
     t = db.get(Tenant, u.tenant_id)
     dept = db.get(Department, u.department_id) if u.department_id else None
     assert t is not None
-    return MeOut(id=u.id, email=u.email, name=u.name, role=u.role, locale=u.locale, is_demo=u.is_demo,
-                 department_id=u.department_id, department_name=dept.name if dept else None,
-                 tenant=TenantOut(id=t.id, name=t.name, slug=t.slug))
+    return MeOut(
+        id=u.id,
+        email=u.email,
+        name=u.name,
+        role=u.role,
+        locale=u.locale,
+        is_demo=u.is_demo,
+        department_id=u.department_id,
+        department_name=dept.name if dept else None,
+        tenant=TenantOut(id=t.id, name=t.name, slug=t.slug),
+    )
 
 
 @router.post("/login", response_model=MeOut)
@@ -83,8 +100,15 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         raise AppError(429, "rate_limited", "Zu viele Anmeldeversuche. Bitte warten Sie eine Minute.")
     user = db.scalar(select(User).where(User.email == email))
     if not verify_password(body.password, user.password_hash if user else None) or user is None or not user.is_active:
-        audit(db, tenant_id=user.tenant_id if user else None, actor_id=None, action="auth.login_failed", entity="user",
-              entity_id=user.id if user else None, request=request)
+        audit(
+            db,
+            tenant_id=user.tenant_id if user else None,
+            actor_id=None,
+            action="auth.login_failed",
+            entity="user",
+            entity_id=user.id if user else None,
+            request=request,
+        )
         db.commit()
         raise AppError(401, "invalid_credentials", "E-Mail oder Passwort ist falsch.")
     user.last_login_at = now()

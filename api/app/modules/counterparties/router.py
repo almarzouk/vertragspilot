@@ -62,20 +62,40 @@ def _get(db: Session, p: Principal, cp_id: uuid.UUID) -> Counterparty:
 def _stats(db: Session, p: Principal, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int]]:
     """Counts and yearly value only over contracts the user may see."""
     yearly = func.coalesce(func.sum(case((Contract.value_period == "month", Contract.value_cents * 12), else_=Contract.value_cents)), 0)
-    rows = db.execute(select(Contract.counterparty_id, func.count(), yearly).where(visible_filter(p), Contract.counterparty_id.in_(ids))
-                      .group_by(Contract.counterparty_id)).all()
+    rows = db.execute(
+        select(Contract.counterparty_id, func.count(), yearly)
+        .where(visible_filter(p), Contract.counterparty_id.in_(ids))
+        .group_by(Contract.counterparty_id)
+    ).all()
     return {r[0]: (r[1], int(r[2])) for r in rows}
 
 
 def _out(cp: Counterparty, stats: dict[uuid.UUID, tuple[int, int]]) -> CounterpartyOut:
     n, v = stats.get(cp.id, (0, 0))
-    return CounterpartyOut(id=cp.id, name=cp.name, kind=cp.kind, street=cp.street, postal_code=cp.postal_code, city=cp.city, country=cp.country,
-                           vat_id=cp.vat_id, notes=cp.notes, created_at=cp.created_at, contract_count=n, total_value_cents=v)
+    return CounterpartyOut(
+        id=cp.id,
+        name=cp.name,
+        kind=cp.kind,
+        street=cp.street,
+        postal_code=cp.postal_code,
+        city=cp.city,
+        country=cp.country,
+        vat_id=cp.vat_id,
+        notes=cp.notes,
+        created_at=cp.created_at,
+        contract_count=n,
+        total_value_cents=v,
+    )
 
 
 @router.get("/counterparties", response_model=Page[CounterpartyOut])
-def list_counterparties(pg: PageParams = Depends(), q: str | None = Query(None, max_length=100), kind: str | None = None,
-                        p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> Page[CounterpartyOut]:
+def list_counterparties(
+    pg: PageParams = Depends(),
+    q: str | None = Query(None, max_length=100),
+    kind: str | None = None,
+    p: Principal = Depends(ANY_USER),
+    db: Session = Depends(get_db),
+) -> Page[CounterpartyOut]:
     stmt = select(Counterparty).where(Counterparty.tenant_id == p.tenant_id)
     if q:
         stmt = stmt.where(Counterparty.name.ilike(f"%{q}%") | Counterparty.city.ilike(f"%{q}%"))
@@ -91,8 +111,14 @@ def list_counterparties(pg: PageParams = Depends(), q: str | None = Query(None, 
 def get_counterparty(cp_id: uuid.UUID, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> CounterpartyDetail:
     cp = _get(db, p, cp_id)
     base = _out(cp, _stats(db, p, [cp.id]))
-    contacts = [ContactIO.model_validate(c) for c in db.scalars(select(CounterpartyContact).where(CounterpartyContact.counterparty_id == cp.id))]
-    contracts = enrich(db, list(db.scalars(select(Contract).where(visible_filter(p), Contract.counterparty_id == cp.id).order_by(Contract.end_date))), p.user.locale)
+    contacts = [
+        ContactIO.model_validate(c) for c in db.scalars(select(CounterpartyContact).where(CounterpartyContact.counterparty_id == cp.id))
+    ]
+    contracts = enrich(
+        db,
+        list(db.scalars(select(Contract).where(visible_filter(p), Contract.counterparty_id == cp.id).order_by(Contract.end_date))),
+        p.user.locale,
+    )
     return CounterpartyDetail(**base.model_dump(), contacts=contacts, contracts=contracts)
 
 
@@ -102,19 +128,32 @@ def _require_manage(p: Principal) -> None:
 
 
 @router.post("/counterparties", response_model=CounterpartyOut, status_code=201)
-def create_counterparty(body: CounterpartyIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> CounterpartyOut:
+def create_counterparty(
+    body: CounterpartyIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> CounterpartyOut:
     _require_manage(p)
     if db.scalar(select(Counterparty.id).where(Counterparty.tenant_id == p.tenant_id, func.lower(Counterparty.name) == body.name.lower())):
         raise conflict("duplicate", "Ein Vertragspartner mit diesem Namen existiert bereits.")
     cp = Counterparty(tenant_id=p.tenant_id, **body.model_dump())
     db.add(cp)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="counterparty.created", entity="counterparty", entity_id=cp.id, data={"name": cp.name}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="counterparty.created",
+        entity="counterparty",
+        entity_id=cp.id,
+        data={"name": cp.name},
+        request=request,
+    )
     db.commit()
     return _out(cp, {})
 
 
 @router.put("/counterparties/{cp_id}", response_model=CounterpartyOut)
-def update_counterparty(cp_id: uuid.UUID, body: CounterpartyIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> CounterpartyOut:
+def update_counterparty(
+    cp_id: uuid.UUID, body: CounterpartyIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> CounterpartyOut:
     _require_manage(p)
     cp = _get(db, p, cp_id)
     for k, v in body.model_dump().items():

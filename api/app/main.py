@@ -55,10 +55,26 @@ def create_app() -> FastAPI:
         response.headers["X-Request-ID"] = rid
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Cache-Control", "no-store")
-        log.info("%s %s %s %dms rid=%s", request.method, request.url.path, response.status_code, int((time.monotonic() - started) * 1000), rid)
+        log.info(
+            "%s %s %s %dms rid=%s", request.method, request.url.path, response.status_code, int((time.monotonic() - started) * 1000), rid
+        )
         return response
 
-    for r in (auth, contracts, extraction, deadlines, approvals, templates, risks, search, counterparties, reports, admin, notifications, public):
+    for r in (
+        auth,
+        contracts,
+        extraction,
+        deadlines,
+        approvals,
+        templates,
+        risks,
+        search,
+        counterparties,
+        reports,
+        admin,
+        notifications,
+        public,
+    ):
         app.include_router(r)
 
     @app.get("/api/health", tags=["health"])

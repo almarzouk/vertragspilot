@@ -47,9 +47,13 @@ class Contract(IdMixin, TimestampMixin, Base):
     reference: Mapped[str] = mapped_column(String(30))  # VP-2026-0042
     title: Mapped[str] = mapped_column(String(250))
     type_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("contract_types.id"))
-    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("departments.id", ondelete="SET NULL"), index=True)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("departments.id", ondelete="SET NULL"), index=True
+    )
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True)
-    counterparty_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("counterparties.id", ondelete="SET NULL"), index=True)
+    counterparty_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("counterparties.id", ondelete="SET NULL"), index=True
+    )
     # draft -> in_review (extraction to confirm) -> in_approval -> active -> notice_given / ended; rejected goes back to draft
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
     value_cents: Mapped[int | None] = mapped_column(BigInteger)

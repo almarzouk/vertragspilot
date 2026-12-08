@@ -51,11 +51,22 @@ def _out(db: Session, s: ShareLink) -> SharedOut:
     ct = db.get(ContractType, c.type_id) if c else None
     assert c is not None and t is not None
     # Only comments written through share links plus replies of staff are shown, never internal notes of other links.
-    rows = db.execute(select(Comment, User.name).outerjoin(User, User.id == Comment.author_id)
-                      .where(Comment.contract_id == c.id, (Comment.share_link_id == s.id)).order_by(Comment.created_at))
-    return SharedOut(company=t.name, title=c.title, reference=c.reference, type_name=ct.name_de if ct else "", start_date=c.start_date,
-                     end_date=c.end_date, expires_at=s.expires_at,
-                     comments=[SharedComment(author=n or cm.external_name, body=cm.body, created_at=cm.created_at) for cm, n in rows])
+    rows = db.execute(
+        select(Comment, User.name)
+        .outerjoin(User, User.id == Comment.author_id)
+        .where(Comment.contract_id == c.id, (Comment.share_link_id == s.id))
+        .order_by(Comment.created_at)
+    )
+    return SharedOut(
+        company=t.name,
+        title=c.title,
+        reference=c.reference,
+        type_name=ct.name_de if ct else "",
+        start_date=c.start_date,
+        end_date=c.end_date,
+        expires_at=s.expires_at,
+        comments=[SharedComment(author=n or cm.external_name, body=cm.body, created_at=cm.created_at) for cm, n in rows],
+    )
 
 
 @router.get("/share/{token}", response_model=SharedOut)
@@ -77,7 +88,15 @@ def comment(token: str, body: SharedCommentIn, request: Request, db: Session = D
     if not limiter.hit(f"share-comment:{s.id}", 10):
         raise AppError(429, "rate_limited", "Zu viele Kommentare.")
     db.add(Comment(contract_id=s.contract_id, external_name=body.name.strip(), share_link_id=s.id, body=body.body.strip()))
-    audit(db, tenant_id=s.tenant_id, actor_id=None, action="share_link.comment", entity="contract", entity_id=s.contract_id,
-          data={"name": body.name[:60]}, request=request)
+    audit(
+        db,
+        tenant_id=s.tenant_id,
+        actor_id=None,
+        action="share_link.comment",
+        entity="contract",
+        entity_id=s.contract_id,
+        data={"name": body.name[:60]},
+        request=request,
+    )
     db.commit()
     return _out(db, s)

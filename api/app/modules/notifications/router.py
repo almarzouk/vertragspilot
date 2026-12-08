@@ -35,9 +35,16 @@ def list_notifications(unread_only: bool = False, p: Principal = Depends(ANY_USE
     if unread_only:
         q = q.where(Notification.read_at.is_(None))
     rows = db.scalars(q.order_by(Notification.created_at.desc()).limit(100))
-    unread = db.scalar(select(func.count()).select_from(Notification).where(Notification.user_id == p.id, Notification.read_at.is_(None))) or 0
-    return NotificationList(items=[NotificationOut(id=n.id, kind=n.kind, title=n.title, body=n.body, link=n.link, read_at=n.read_at,
-                                                   created_at=n.created_at) for n in rows], unread=unread)
+    unread = (
+        db.scalar(select(func.count()).select_from(Notification).where(Notification.user_id == p.id, Notification.read_at.is_(None))) or 0
+    )
+    return NotificationList(
+        items=[
+            NotificationOut(id=n.id, kind=n.kind, title=n.title, body=n.body, link=n.link, read_at=n.read_at, created_at=n.created_at)
+            for n in rows
+        ],
+        unread=unread,
+    )
 
 
 @router.post("/{notification_id}/read", status_code=204)

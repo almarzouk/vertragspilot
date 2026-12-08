@@ -78,8 +78,18 @@ class RoleOut(BaseModel):
 
 @router.get("/departments", response_model=list[DepartmentOut])
 def departments(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[DepartmentOut]:
-    users = dict(db.execute(select(User.department_id, func.count()).where(User.tenant_id == p.tenant_id, User.is_active.is_(True)).group_by(User.department_id)).all())
-    contracts = dict(db.execute(select(Contract.department_id, func.count()).where(Contract.tenant_id == p.tenant_id).group_by(Contract.department_id)).all())
+    users = dict(
+        db.execute(
+            select(User.department_id, func.count())
+            .where(User.tenant_id == p.tenant_id, User.is_active.is_(True))
+            .group_by(User.department_id)
+        ).all()
+    )
+    contracts = dict(
+        db.execute(
+            select(Contract.department_id, func.count()).where(Contract.tenant_id == p.tenant_id).group_by(Contract.department_id)
+        ).all()
+    )
     out = []
     for d in db.scalars(select(Department).where(Department.tenant_id == p.tenant_id).order_by(Department.name)):
         o = DepartmentOut.model_validate(d)
@@ -90,7 +100,10 @@ def departments(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db))
 
 @router.get("/contract-types", response_model=list[TypeOut])
 def contract_types(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[TypeOut]:
-    return [TypeOut.model_validate(t) for t in db.scalars(select(ContractType).where(ContractType.tenant_id == p.tenant_id).order_by(ContractType.name_de))]
+    return [
+        TypeOut.model_validate(t)
+        for t in db.scalars(select(ContractType).where(ContractType.tenant_id == p.tenant_id).order_by(ContractType.name_de))
+    ]
 
 
 @router.get("/roles", response_model=list[RoleOut])
@@ -99,14 +112,18 @@ def roles(p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> li
 
 
 @router.get("/people", response_model=list[UserBrief])
-def people(q: str | None = Query(None, max_length=100), role: str | None = None, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> list[UserBrief]:
+def people(
+    q: str | None = Query(None, max_length=100), role: str | None = None, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> list[UserBrief]:
     """Pick lists (owner, responsible, substitute). Names and roles only."""
     stmt = select(User).where(User.tenant_id == p.tenant_id, User.is_active.is_(True), User.anonymized_at.is_(None))
     if q:
         stmt = stmt.where(User.name.ilike(f"%{q}%"))
     if role:
         stmt = stmt.where(User.role == role)
-    return [UserBrief(id=u.id, name=u.name, role=u.role, department_id=u.department_id) for u in db.scalars(stmt.order_by(User.name).limit(50))]
+    return [
+        UserBrief(id=u.id, name=u.name, role=u.role, department_id=u.department_id) for u in db.scalars(stmt.order_by(User.name).limit(50))
+    ]
 
 
 # ----- departments (admin) -----
@@ -121,7 +138,16 @@ def create_department(body: DepartmentIn, request: Request, p: Principal = Depen
         raise conflict("duplicate", "Diese Abteilung existiert bereits.")
     d = Department(tenant_id=p.tenant_id, name=body.name, cost_center=body.cost_center)
     db.add(d)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="department.created", entity="department", entity_id=d.id, data={"name": d.name}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="department.created",
+        entity="department",
+        entity_id=d.id,
+        data={"name": d.name},
+        request=request,
+    )
     db.commit()
     return DepartmentOut.model_validate(d)
 
@@ -134,7 +160,9 @@ def _dept(db: Session, p: Principal, dept_id: uuid.UUID) -> Department:
 
 
 @router.put("/departments/{dept_id}", response_model=DepartmentOut)
-def update_department(dept_id: uuid.UUID, body: DepartmentIn, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> DepartmentOut:
+def update_department(
+    dept_id: uuid.UUID, body: DepartmentIn, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)
+) -> DepartmentOut:
     d = _dept(db, p, dept_id)
     d.name, d.cost_center = body.name, body.cost_center
     audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="department.updated", entity="department", entity_id=d.id, request=request)
@@ -145,7 +173,9 @@ def update_department(dept_id: uuid.UUID, body: DepartmentIn, request: Request, 
 @router.delete("/departments/{dept_id}", status_code=204)
 def delete_department(dept_id: uuid.UUID, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> Response:
     d = _dept(db, p, dept_id)
-    if db.scalar(select(Contract.id).where(Contract.department_id == d.id).limit(1)) or db.scalar(select(User.id).where(User.department_id == d.id).limit(1)):
+    if db.scalar(select(Contract.id).where(Contract.department_id == d.id).limit(1)) or db.scalar(
+        select(User.id).where(User.department_id == d.id).limit(1)
+    ):
         raise conflict("in_use", "Die Abteilung hat noch Personen oder Verträge.")
     db.delete(d)
     audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="department.deleted", entity="department", entity_id=dept_id, request=request)
@@ -162,13 +192,24 @@ class TypeUpdate(BaseModel):
 
 
 @router.put("/contract-types/{type_id}", response_model=TypeOut)
-def update_type(type_id: uuid.UUID, body: TypeUpdate, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> TypeOut:
+def update_type(
+    type_id: uuid.UUID, body: TypeUpdate, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)
+) -> TypeOut:
     t = db.get(ContractType, type_id)
     if t is None or t.tenant_id != p.tenant_id:
         raise not_found("Vertragsart")
     for k, v in body.model_dump().items():
         setattr(t, k, v)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="contract_type.updated", entity="contract_type", entity_id=t.id, data=body.model_dump(), request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="contract_type.updated",
+        entity="contract_type",
+        entity_id=t.id,
+        data=body.model_dump(),
+        request=request,
+    )
     db.commit()
     return TypeOut.model_validate(t)
 
@@ -208,13 +249,30 @@ class UserCreated(UserOut):
 
 def _user_out(db: Session, u: User) -> UserOut:
     d = db.get(Department, u.department_id) if u.department_id else None
-    return UserOut(id=u.id, email=u.email, name=u.name, role=u.role, department_id=u.department_id, department_name=d.name if d else None,
-                   is_active=u.is_active, is_demo=u.is_demo, last_login_at=u.last_login_at, anonymized_at=u.anonymized_at, created_at=u.created_at)
+    return UserOut(
+        id=u.id,
+        email=u.email,
+        name=u.name,
+        role=u.role,
+        department_id=u.department_id,
+        department_name=d.name if d else None,
+        is_active=u.is_active,
+        is_demo=u.is_demo,
+        last_login_at=u.last_login_at,
+        anonymized_at=u.anonymized_at,
+        created_at=u.created_at,
+    )
 
 
 @router.get("/users", response_model=Page[UserOut])
-def list_users(pg: PageParams = Depends(), q: str | None = Query(None, max_length=100), role: str | None = None,
-               department_id: uuid.UUID | None = None, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> Page[UserOut]:
+def list_users(
+    pg: PageParams = Depends(),
+    q: str | None = Query(None, max_length=100),
+    role: str | None = None,
+    department_id: uuid.UUID | None = None,
+    p: Principal = Depends(ADMIN),
+    db: Session = Depends(get_db),
+) -> Page[UserOut]:
     stmt = select(User).where(User.tenant_id == p.tenant_id)
     if q:
         stmt = stmt.where(or_(User.name.ilike(f"%{q}%"), User.email.ilike(f"%{q}%")))
@@ -235,9 +293,25 @@ def create_user(body: UserIn, request: Request, p: Principal = Depends(ADMIN), d
     if db.scalar(select(User.id).where(User.email == email)):
         raise conflict("email_taken", "Diese E-Mail-Adresse ist bereits vergeben.")
     pw = secrets.token_urlsafe(12)
-    u = User(tenant_id=p.tenant_id, email=email, name=body.name, role=body.role, department_id=body.department_id, password_hash=hash_password(pw))
+    u = User(
+        tenant_id=p.tenant_id,
+        email=email,
+        name=body.name,
+        role=body.role,
+        department_id=body.department_id,
+        password_hash=hash_password(pw),
+    )
     db.add(u)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="user.created", entity="user", entity_id=u.id, data={"role": body.role}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="user.created",
+        entity="user",
+        entity_id=u.id,
+        data={"role": body.role},
+        request=request,
+    )
     db.commit()
     return UserCreated(**_user_out(db, u).model_dump(), initial_password=pw)
 
@@ -250,7 +324,9 @@ def _user(db: Session, p: Principal, user_id: uuid.UUID) -> User:
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
-def update_user(user_id: uuid.UUID, body: UserPatch, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> UserOut:
+def update_user(
+    user_id: uuid.UUID, body: UserPatch, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)
+) -> UserOut:
     u = _user(db, p, user_id)
     data = body.model_dump(exclude_unset=True)
     if u.id == p.id and (data.get("role", "admin") != "admin" or data.get("is_active") is False):
@@ -261,7 +337,16 @@ def update_user(user_id: uuid.UUID, body: UserPatch, request: Request, p: Princi
         setattr(u, k, v)
     if data.get("is_active") is False:
         db.execute(update(RefreshToken).where(RefreshToken.user_id == u.id).values(revoked_at=now()))
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="user.updated", entity="user", entity_id=u.id, data={k: str(v) for k, v in data.items()}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="user.updated",
+        entity="user",
+        entity_id=u.id,
+        data={k: str(v) for k, v in data.items()},
+        request=request,
+    )
     db.commit()
     return _user_out(db, u)
 
@@ -274,14 +359,26 @@ def export_user(user_id: uuid.UUID, request: Request, p: Principal = Depends(ADM
     db.commit()
     return {
         "person": _user_out(db, u).model_dump(mode="json"),
-        "owned_contracts": [{"reference": c.reference, "title": c.title} for c in db.scalars(select(Contract).where(Contract.owner_id == u.id))],
-        "comments": [{"at": c.created_at.isoformat(), "text": c.body} for c in db.scalars(select(Comment).where(Comment.author_id == u.id))],
+        "owned_contracts": [
+            {"reference": c.reference, "title": c.title} for c in db.scalars(select(Contract).where(Contract.owner_id == u.id))
+        ],
+        "comments": [
+            {"at": c.created_at.isoformat(), "text": c.body} for c in db.scalars(select(Comment).where(Comment.author_id == u.id))
+        ],
         "field_confirmations": db.scalar(select(func.count()).select_from(FieldConfirmation).where(FieldConfirmation.user_id == u.id)),
-        "questions": [m.content for m in db.scalars(select(QaMessage).join(QaSession, QaSession.id == QaMessage.session_id)
-                                                     .where(QaSession.user_id == u.id, QaMessage.role == "user"))],
+        "questions": [
+            m.content
+            for m in db.scalars(
+                select(QaMessage)
+                .join(QaSession, QaSession.id == QaMessage.session_id)
+                .where(QaSession.user_id == u.id, QaMessage.role == "user")
+            )
+        ],
         "notifications": db.scalar(select(func.count()).select_from(Notification).where(Notification.user_id == u.id)),
-        "audit_entries": [{"at": a.created_at.isoformat(), "action": a.action} for a in
-                          db.scalars(select(AuditLog).where(AuditLog.actor_id == u.id).order_by(AuditLog.created_at.desc()).limit(500))],
+        "audit_entries": [
+            {"at": a.created_at.isoformat(), "action": a.action}
+            for a in db.scalars(select(AuditLog).where(AuditLog.actor_id == u.id).order_by(AuditLog.created_at.desc()).limit(500))
+        ],
     }
 
 
@@ -335,10 +432,18 @@ def _wf_out(db: Session, wf: ApprovalWorkflow) -> WorkflowOut:
     steps = db.scalars(select(ApprovalStep).where(ApprovalStep.workflow_id == wf.id).order_by(ApprovalStep.position))
     t = db.get(ContractType, wf.contract_type_id) if wf.contract_type_id else None
     d = db.get(Department, wf.department_id) if wf.department_id else None
-    return WorkflowOut(id=wf.id, name=wf.name, contract_type_id=wf.contract_type_id, department_id=wf.department_id, min_value_cents=wf.min_value_cents,
-                       priority=wf.priority, is_active=wf.is_active,
-                       steps=[StepIO(position=s.position, name=s.name, approver_role=s.approver_role, approver_user_id=s.approver_user_id) for s in steps],  # type: ignore[arg-type]
-                       contract_type_name=t.name_de if t else None, department_name=d.name if d else None)
+    return WorkflowOut(
+        id=wf.id,
+        name=wf.name,
+        contract_type_id=wf.contract_type_id,
+        department_id=wf.department_id,
+        min_value_cents=wf.min_value_cents,
+        priority=wf.priority,
+        is_active=wf.is_active,
+        steps=[StepIO(position=s.position, name=s.name, approver_role=s.approver_role, approver_user_id=s.approver_user_id) for s in steps],  # type: ignore[arg-type]
+        contract_type_name=t.name_de if t else None,
+        department_name=d.name if d else None,
+    )
 
 
 def _check_steps(db: Session, p: Principal, steps: list[StepIO]) -> None:
@@ -353,19 +458,26 @@ def _check_steps(db: Session, p: Principal, steps: list[StepIO]) -> None:
 
 @router.get("/workflows", response_model=list[WorkflowOut])
 def list_workflows(p: Principal = Depends(require_roles("admin", "legal")), db: Session = Depends(get_db)) -> list[WorkflowOut]:
-    rows = db.scalars(select(ApprovalWorkflow).where(ApprovalWorkflow.tenant_id == p.tenant_id)
-                      .order_by(ApprovalWorkflow.priority.desc(), ApprovalWorkflow.min_value_cents.desc()))
+    rows = db.scalars(
+        select(ApprovalWorkflow)
+        .where(ApprovalWorkflow.tenant_id == p.tenant_id)
+        .order_by(ApprovalWorkflow.priority.desc(), ApprovalWorkflow.min_value_cents.desc())
+    )
     return [_wf_out(db, w) for w in rows]
 
 
 def _save_wf(db: Session, wf: ApprovalWorkflow, body: WorkflowIn) -> None:
     wf.name, wf.contract_type_id, wf.department_id = body.name, body.contract_type_id, body.department_id
     wf.min_value_cents, wf.priority, wf.is_active = body.min_value_cents, body.priority, body.is_active
-    for s in db.scalars(select(ApprovalStep).where(ApprovalStep.workflow_id == wf.id)):
-        db.delete(s)
+    for old in db.scalars(select(ApprovalStep).where(ApprovalStep.workflow_id == wf.id)):
+        db.delete(old)
     db.flush()
     for s in body.steps:
-        db.add(ApprovalStep(workflow_id=wf.id, position=s.position, name=s.name, approver_role=s.approver_role, approver_user_id=s.approver_user_id))
+        db.add(
+            ApprovalStep(
+                workflow_id=wf.id, position=s.position, name=s.name, approver_role=s.approver_role, approver_user_id=s.approver_user_id
+            )
+        )
 
 
 @router.post("/workflows", response_model=WorkflowOut, status_code=201)
@@ -375,13 +487,24 @@ def create_workflow(body: WorkflowIn, request: Request, p: Principal = Depends(A
     db.add(wf)
     db.flush()
     _save_wf(db, wf, body)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="workflow.created", entity="workflow", entity_id=wf.id, data={"name": wf.name}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="workflow.created",
+        entity="workflow",
+        entity_id=wf.id,
+        data={"name": wf.name},
+        request=request,
+    )
     db.commit()
     return _wf_out(db, wf)
 
 
 @router.put("/workflows/{wf_id}", response_model=WorkflowOut)
-def update_workflow(wf_id: uuid.UUID, body: WorkflowIn, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)) -> WorkflowOut:
+def update_workflow(
+    wf_id: uuid.UUID, body: WorkflowIn, request: Request, p: Principal = Depends(ADMIN), db: Session = Depends(get_db)
+) -> WorkflowOut:
     wf = db.get(ApprovalWorkflow, wf_id)
     if wf is None or wf.tenant_id != p.tenant_id:
         raise not_found("Freigabeweg")
@@ -425,8 +548,16 @@ class DelegationOut(BaseModel):
 
 def _del_out(db: Session, d: Delegation) -> DelegationOut:
     u, s = db.get(User, d.user_id), db.get(User, d.substitute_id)
-    return DelegationOut(id=d.id, user_id=d.user_id, user_name=u.name if u else "", substitute_id=d.substitute_id,
-                         substitute_name=s.name if s else "", starts_on=d.starts_on, ends_on=d.ends_on, reason=d.reason)
+    return DelegationOut(
+        id=d.id,
+        user_id=d.user_id,
+        user_name=u.name if u else "",
+        substitute_id=d.substitute_id,
+        substitute_name=s.name if s else "",
+        starts_on=d.starts_on,
+        ends_on=d.ends_on,
+        reason=d.reason,
+    )
 
 
 @router.get("/delegations", response_model=list[DelegationOut])
@@ -438,7 +569,9 @@ def list_delegations(p: Principal = Depends(ANY_USER), db: Session = Depends(get
 
 
 @router.post("/delegations", response_model=DelegationOut, status_code=201)
-def create_delegation(body: DelegationIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> DelegationOut:
+def create_delegation(
+    body: DelegationIn, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> DelegationOut:
     user_id = body.user_id or p.id
     if user_id != p.id and p.role != "admin":
         raise AppError(403, "forbidden", "Vertretungen anderer Personen legt die Administration an.")
@@ -448,16 +581,33 @@ def create_delegation(body: DelegationIn, request: Request, p: Principal = Depen
         raise AppError(422, "self_substitute", "Eine Person kann sich nicht selbst vertreten.")
     if body.ends_on < body.starts_on:
         raise AppError(422, "invalid_period", "Das Ende liegt vor dem Beginn.")
-    d = Delegation(tenant_id=p.tenant_id, user_id=user_id, substitute_id=body.substitute_id, starts_on=body.starts_on, ends_on=body.ends_on, reason=body.reason)
+    d = Delegation(
+        tenant_id=p.tenant_id,
+        user_id=user_id,
+        substitute_id=body.substitute_id,
+        starts_on=body.starts_on,
+        ends_on=body.ends_on,
+        reason=body.reason,
+    )
     db.add(d)
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="delegation.created", entity="user", entity_id=user_id,
-          data={"substitute": str(body.substitute_id), "from": body.starts_on.isoformat(), "to": body.ends_on.isoformat()}, request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="delegation.created",
+        entity="user",
+        entity_id=user_id,
+        data={"substitute": str(body.substitute_id), "from": body.starts_on.isoformat(), "to": body.ends_on.isoformat()},
+        request=request,
+    )
     db.commit()
     return _del_out(db, d)
 
 
 @router.delete("/delegations/{delegation_id}", status_code=204)
-def delete_delegation(delegation_id: uuid.UUID, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)) -> Response:
+def delete_delegation(
+    delegation_id: uuid.UUID, request: Request, p: Principal = Depends(ANY_USER), db: Session = Depends(get_db)
+) -> Response:
     d = db.get(Delegation, delegation_id)
     if d is None or d.tenant_id != p.tenant_id or (d.user_id != p.id and p.role != "admin"):
         raise not_found("Vertretung")
@@ -477,10 +627,15 @@ class SettingsIO(BaseModel):
 
 @router.get("/settings", response_model=SettingsIO)
 def get_settings_(p: Principal = Depends(require_roles("admin", "legal", "management")), db: Session = Depends(get_db)) -> SettingsIO:
-    ts = db.get(TenantSettings, p.tenant_id) or TenantSettings(tenant_id=p.tenant_id, ai_enabled=True, ai_monthly_budget_cents=2000,
-                                                               reminder_days=[90, 30, 14, 7], escalation_days=7)
-    return SettingsIO(ai_enabled=ts.ai_enabled, ai_monthly_budget_cents=ts.ai_monthly_budget_cents, reminder_days=list(ts.reminder_days),
-                      escalation_days=ts.escalation_days)
+    ts = db.get(TenantSettings, p.tenant_id) or TenantSettings(
+        tenant_id=p.tenant_id, ai_enabled=True, ai_monthly_budget_cents=2000, reminder_days=[90, 30, 14, 7], escalation_days=7
+    )
+    return SettingsIO(
+        ai_enabled=ts.ai_enabled,
+        ai_monthly_budget_cents=ts.ai_monthly_budget_cents,
+        reminder_days=list(ts.reminder_days),
+        escalation_days=ts.escalation_days,
+    )
 
 
 @router.put("/settings", response_model=SettingsIO)
@@ -493,7 +648,16 @@ def put_settings(body: SettingsIO, request: Request, p: Principal = Depends(ADMI
         db.add(ts)
     ts.ai_enabled, ts.ai_monthly_budget_cents = body.ai_enabled, body.ai_monthly_budget_cents
     ts.reminder_days, ts.escalation_days = sorted(set(body.reminder_days), reverse=True), body.escalation_days
-    audit(db, tenant_id=p.tenant_id, actor_id=p.id, action="settings.updated", entity="tenant", entity_id=p.tenant_id, data=body.model_dump(), request=request)
+    audit(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="settings.updated",
+        entity="tenant",
+        entity_id=p.tenant_id,
+        data=body.model_dump(),
+        request=request,
+    )
     db.commit()
     return body
 
@@ -511,8 +675,13 @@ class AuditOut(BaseModel):
 
 
 @router.get("/audit", response_model=Page[AuditOut])
-def audit_log(pg: PageParams = Depends(), action: str | None = Query(None, max_length=80), actor_id: uuid.UUID | None = None,
-              p: Principal = Depends(AUDIT_READERS), db: Session = Depends(get_db)) -> Page[AuditOut]:
+def audit_log(
+    pg: PageParams = Depends(),
+    action: str | None = Query(None, max_length=80),
+    actor_id: uuid.UUID | None = None,
+    p: Principal = Depends(AUDIT_READERS),
+    db: Session = Depends(get_db),
+) -> Page[AuditOut]:
     stmt = select(AuditLog, User.name).outerjoin(User, User.id == AuditLog.actor_id).where(AuditLog.tenant_id == p.tenant_id)
     if action:
         stmt = stmt.where(AuditLog.action.ilike(f"{action}%"))
@@ -520,8 +689,24 @@ def audit_log(pg: PageParams = Depends(), action: str | None = Query(None, max_l
         stmt = stmt.where(AuditLog.actor_id == actor_id)
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.execute(stmt.order_by(AuditLog.created_at.desc()).offset(pg.offset).limit(pg.page_size))
-    return Page(items=[AuditOut(id=a.id, created_at=a.created_at, action=a.action, entity=a.entity, entity_id=a.entity_id, actor_name=n,
-                                data=a.data or {}, ip=a.ip) for a, n in rows], total=total, page=pg.page, page_size=pg.page_size)
+    return Page(
+        items=[
+            AuditOut(
+                id=a.id,
+                created_at=a.created_at,
+                action=a.action,
+                entity=a.entity,
+                entity_id=a.entity_id,
+                actor_name=n,
+                data=a.data or {},
+                ip=a.ip,
+            )
+            for a, n in rows
+        ],
+        total=total,
+        page=pg.page,
+        page_size=pg.page_size,
+    )
 
 
 _ = ROLES

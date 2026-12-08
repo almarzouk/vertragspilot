@@ -32,7 +32,9 @@ def format_value(var: TemplateVariable, raw: Any) -> str:
         if var.var_type == "number":
             return str(int(s))
     except ValueError as e:
-        raise AppError(422, "variable_invalid", f"Ungültiger Wert für „{var.label}“.", [{"location": var.name, "message": "ungültig"}]) from e
+        raise AppError(
+            422, "variable_invalid", f"Ungültiger Wert für „{var.label}“.", [{"location": var.name, "message": "ungültig"}]
+        ) from e
     if len(s) > 2000:
         raise AppError(422, "variable_invalid", f"„{var.label}“ ist zu lang.")
     return s

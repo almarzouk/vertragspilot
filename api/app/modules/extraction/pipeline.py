@@ -55,13 +55,25 @@ def index_pages(db: Session, contract: Contract, version: ContractVersion, pages
     for i, p in enumerate(pages, start=1):
         db.add(DocumentPage(version_id=version.id, page_no=i, text=p))
     chunks = chunk_pages(pages)
-    rows = [Chunk(tenant_id=contract.tenant_id, contract_id=contract.id, version_id=version.id, page_no=c.page_no,
-                  ordinal=i, heading=c.heading, text=c.text) for i, c in enumerate(chunks)]
+    rows = [
+        Chunk(
+            tenant_id=contract.tenant_id,
+            contract_id=contract.id,
+            version_id=version.id,
+            page_no=c.page_no,
+            ordinal=i,
+            heading=c.heading,
+            text=c.text,
+        )
+        for i, c in enumerate(chunks)
+    ]
     db.add_all(rows)
     db.flush()
     if rows:
         vectors, model = embed([f"{r.heading}\n{r.text}" for r in rows])
-        db.add_all([Embedding(chunk_id=r.id, tenant_id=contract.tenant_id, model=model, vector=v) for r, v in zip(rows, vectors, strict=True)])
+        db.add_all(
+            [Embedding(chunk_id=r.id, tenant_id=contract.tenant_id, model=model, vector=v) for r, v in zip(rows, vectors, strict=True)]
+        )
     # Older versions of the same contract are no longer searchable (the current text wins).
     db.execute(delete(Chunk).where(Chunk.contract_id == contract.id, Chunk.version_id != version.id))
 
@@ -75,8 +87,14 @@ def store_suggestions(db: Session, contract: Contract, version: ContractVersion,
     for s in result.suggestions:
         if s.key in decided:
             continue
-        f = ExtractedField(contract_id=contract.id, version_id=version.id, key=s.key, suggested_value=s.value,
-                           confidence=s.confidence, status="suggested" if s.value is not None else "missing")
+        f = ExtractedField(
+            contract_id=contract.id,
+            version_id=version.id,
+            key=s.key,
+            suggested_value=s.value,
+            confidence=s.confidence,
+            status="suggested" if s.value is not None else "missing",
+        )
         db.add(f)
         db.flush()
         if s.value is not None and s.quote:
@@ -90,10 +108,13 @@ def run_risks(db: Session, contract: Contract, version: ContractVersion, pages: 
         cit = db.scalar(select(FieldCitation).where(FieldCitation.field_id == f.id))
         value = f.confirmed_value if f.status in ("confirmed", "corrected") else f.suggested_value
         fields[f.key] = (value, cit.quote if cit else "", cit.page_no if cit else None)
-    rules = [RuleInput(str(r.id), r.kind, r.params, r.severity, r.message, list(r.contract_type_ids))
-             for r in db.scalars(select(RiskRule).where(RiskRule.tenant_id == contract.tenant_id, RiskRule.is_active.is_(True)))]
-    findings = evaluate(rules, pages=pages, fields=fields, contract_type_id=str(contract.type_id),
-                        requires_dpa=bool(ctype and ctype.requires_dpa))
+    rules = [
+        RuleInput(str(r.id), r.kind, r.params, r.severity, r.message, list(r.contract_type_ids))
+        for r in db.scalars(select(RiskRule).where(RiskRule.tenant_id == contract.tenant_id, RiskRule.is_active.is_(True)))
+    ]
+    findings = evaluate(
+        rules, pages=pages, fields=fields, contract_type_id=str(contract.type_id), requires_dpa=bool(ctype and ctype.requires_dpa)
+    )
     # Keep decisions already taken (accepted/resolved) for the same rule; replace open ones.
     db.execute(delete(RiskFinding).where(RiskFinding.contract_id == contract.id, RiskFinding.status == "open"))
     kept = {r for r in db.scalars(select(RiskFinding.rule_id).where(RiskFinding.contract_id == contract.id))}
@@ -101,8 +122,18 @@ def run_risks(db: Session, contract: Contract, version: ContractVersion, pages: 
     for fd in findings:
         if uuid.UUID(fd.rule_id) in kept:
             continue
-        db.add(RiskFinding(tenant_id=contract.tenant_id, contract_id=contract.id, version_id=version.id, rule_id=uuid.UUID(fd.rule_id),
-                           severity=fd.severity, message=fd.message, quote=fd.quote, page_no=fd.page_no))
+        db.add(
+            RiskFinding(
+                tenant_id=contract.tenant_id,
+                contract_id=contract.id,
+                version_id=version.id,
+                rule_id=uuid.UUID(fd.rule_id),
+                severity=fd.severity,
+                message=fd.message,
+                quote=fd.quote,
+                page_no=fd.page_no,
+            )
+        )
         n += 1
     return n
 
@@ -140,9 +171,18 @@ def process(db: Session, job: ExtractionJob, force_stub: bool = False) -> None:
         job.provider = result.provider
         store_suggestions(db, contract, version, result)
         if result.provider != "stub":
-            db.add(AiUsage(tenant_id=contract.tenant_id, purpose="extraction", provider=result.provider, model=result.model,
-                           input_tokens=result.input_tokens, output_tokens=result.output_tokens,
-                           cost_microcents=result.cost_microcents, note="; ".join(result.dropped)[:500]))
+            db.add(
+                AiUsage(
+                    tenant_id=contract.tenant_id,
+                    purpose="extraction",
+                    provider=result.provider,
+                    model=result.model,
+                    input_tokens=result.input_tokens,
+                    output_tokens=result.output_tokens,
+                    cost_microcents=result.cost_microcents,
+                    note="; ".join(result.dropped)[:500],
+                )
+            )
         job.stage = "risks"
         db.flush()
         run_risks(db, contract, version, extracted.pages)
@@ -157,7 +197,10 @@ def process(db: Session, job: ExtractionJob, force_stub: bool = False) -> None:
 
 
 def claim_next(db: Session) -> ExtractionJob | None:
-    row = db.execute(text(
-        "SELECT id FROM extraction_jobs WHERE status = 'queued' AND (run_after IS NULL OR run_after <= now()) "
-        "ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED")).first()
+    row = db.execute(
+        text(
+            "SELECT id FROM extraction_jobs WHERE status = 'queued' AND (run_after IS NULL OR run_after <= now()) "
+            "ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED"
+        )
+    ).first()
     return db.get(ExtractionJob, row[0]) if row else None
