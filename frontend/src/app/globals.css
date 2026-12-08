@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/* One design system for every screen: colours, radii and spacing live here only. */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #effaf8;
+  --color-brand-100: #d5f2ed;
+  --color-brand-200: #a7e3d9;
+  --color-brand-500: #14918a;
+  --color-brand-600: #0f6e68; /* 6.0:1 on white, AA for text */
+  --color-brand-700: #0c5a55;
+  --color-brand-800: #0b4a46;
+  --color-brand-900: #083b38;
+  --color-ink: #111827;
+  --color-muted: #4b5563; /* 7.6:1 on white */
+  --color-line: #e2e5ea;
+  --color-surface: #f6f7f9;
+  --color-danger: #b42318;
+  --color-warning: #a15c07;
+  --color-success: #067647;
+  --radius-card: 0.875rem;
+}
+
+html {
+  color: var(--color-ink);
+  background: var(--color-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+/* Visible keyboard focus everywhere (WCAG 2.4.7). */
+:focus-visible {
+  outline: 3px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.5rem;
+  z-index: 100;
+}
+.skip-link:focus {
+  left: 0.5rem;
+  background: white;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Long-form text (job ads, legal pages). */
+.prose-bh h2 { font-size: 1.125rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+.prose-bh h3 { font-weight: 600; margin: 1.25rem 0 0.25rem; }
+.prose-bh p { margin: 0.5rem 0; line-height: 1.65; }
+.prose-bh ul { list-style: disc; padding-left: 1.25rem; margin: 0.5rem 0; }
+.prose-bh li { margin: 0.25rem 0; line-height: 1.6; }
+.prose-bh a { color: var(--color-brand-700); text-decoration: underline; }
+
+/* Highlighted source passage in the review screen. */
+mark.citation {
+  background: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  scroll-margin: 6rem;
+}
