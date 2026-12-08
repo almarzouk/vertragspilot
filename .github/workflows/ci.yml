@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PG_URL_BASE: postgresql+psycopg://postgres:postgres@localhost:5432
+
+jobs:
+  api:
+    name: API · lint, types, tests, audit
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: api
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vertragspilot_test
+      JWT_SECRET: ci-only-secret-that-is-long-enough-for-validation-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core postgresql-client
+      - run: PGPASSWORD=postgres createdb -h localhost -U postgres vertragspilot_test
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app
+      - run: uv run pytest -q
+      - name: Extraction evaluation (stub provider)
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: uv run vpctl eval --stub
+      - name: Dependency audit
+        run: uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --strict
+
+  web:
+    name: Frontend · lint, types, build, audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_DEMO_MODE: "true"
+      - run: npm run typecheck
+      - run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    name: Playwright · journey, access, accessibility
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vertragspilot
+      PUBLIC_ORIGIN: http://localhost:3870
+      COOKIE_SECURE: "false"
+      DEMO_MODE: "true"
+      NEXT_PUBLIC_DEMO_MODE: "true"
+      LLM_PROVIDER: stub
+      LOGIN_RATE_PER_MINUTE: "1000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: One-off secrets
+        run: |
+          v="$(openssl rand -hex 32)"; echo "::add-mask::$v"; echo "JWT_SECRET=$v" >> "$GITHUB_ENV"
+          pw="ci-$(openssl rand -hex 12)"; echo "::add-mask::$pw"
+          echo "SEED_PRIVATE_PASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "E2E_PRIVATE_PASSWORD=$pw" >> "$GITHUB_ENV"
+      - name: Database, migrations and synthetic data
+        working-directory: api
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core postgresql-client
+          PGPASSWORD=postgres createdb -h localhost -U postgres vertragspilot
+          uv sync --frozen --no-dev
+          uv run vpctl migrate
+          uv run vpctl seed
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Run Playwright
+        working-directory: frontend
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7

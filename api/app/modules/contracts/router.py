@@ -454,7 +454,7 @@ def download_file(file_id: uuid.UUID, request: Request, p: Principal = Depends(A
         request=request,
     )
     db.commit()
-    safe = f.filename.encode("ascii", "replace").decode().replace('"', "").replace("?", "_")
+    safe = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in f.filename)[:150]
     return Response(
         storage.load(f.storage_key),
         media_type=f.mime,

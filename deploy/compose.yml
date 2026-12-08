@@ -1,0 +1,55 @@
+# Production stack. Runs next to a shared Caddy and PostgreSQL 16 + pgvector on the external
+# docker network `edge` (see docs/betrieb.md). Put a .env next to this file (see deploy/.env.example):
+#   docker compose -f deploy/compose.yml run --rm api vpctl migrate
+#   docker compose -f deploy/compose.yml run --rm api vpctl seed
+#   docker compose -f deploy/compose.yml up -d --build
+name: vertragspilot
+x-api: &api
+  build: ../api
+  image: vertragspilot-api:latest
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    APP_ENV: production
+    COOKIE_SECURE: "true"
+    TRUST_PROXY_HEADERS: "true"
+    STORAGE_DIR: /app/storage
+  volumes:
+    - storage:/app/storage
+  networks: [edge]
+
+services:
+  api:
+    <<: *api
+    container_name: vertragspilot-api
+    mem_limit: 512m
+
+  # Extraction queue (SKIP LOCKED), daily deadline run 06:30 and the nightly demo reset (Europe/Berlin).
+  worker:
+    <<: *api
+    container_name: vertragspilot-worker
+    command: ["vpctl", "worker"]
+    healthcheck: { disable: true }
+    mem_limit: 384m
+
+  web:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
+        API_INTERNAL_URL: http://vertragspilot-api:8870
+    image: vertragspilot-web:latest
+    container_name: vertragspilot-web
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://vertragspilot-api:8870
+    depends_on: [api]
+    networks: [edge]
+    mem_limit: 320m
+
+volumes:
+  storage:
+
+networks:
+  edge:
+    external: true

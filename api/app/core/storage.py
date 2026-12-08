@@ -23,7 +23,7 @@ def save(tenant_id: uuid.UUID, data: bytes, suffix: str) -> tuple[str, str]:
 
 def load(key: str) -> bytes:
     path = (_root() / key).resolve()
-    if not str(path).startswith(str(_root().resolve())):
+    if not path.is_relative_to(_root().resolve()):
         raise ValueError("invalid key")
     return path.read_bytes()
 
