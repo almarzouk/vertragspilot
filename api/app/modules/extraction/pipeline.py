@@ -67,10 +67,14 @@ def index_pages(db: Session, contract: Contract, version: ContractVersion, pages
 
 
 def store_suggestions(db: Session, contract: Contract, version: ContractVersion, result: ExtractionResult) -> None:
-    old = select(ExtractedField.id).where(ExtractedField.version_id == version.id)
-    db.execute(delete(FieldCitation).where(FieldCitation.field_id.in_(old)))
-    db.execute(delete(ExtractedField).where(ExtractedField.version_id == version.id))
+    # Decisions already taken by a person are kept (their log is append-only); only open suggestions are replaced.
+    open_ids = select(ExtractedField.id).where(ExtractedField.version_id == version.id, ExtractedField.status.in_(("suggested", "missing")))
+    db.execute(delete(FieldCitation).where(FieldCitation.field_id.in_(open_ids)))
+    db.execute(delete(ExtractedField).where(ExtractedField.id.in_(open_ids)))
+    decided = set(db.scalars(select(ExtractedField.key).where(ExtractedField.version_id == version.id)))
     for s in result.suggestions:
+        if s.key in decided:
+            continue
         f = ExtractedField(contract_id=contract.id, version_id=version.id, key=s.key, suggested_value=s.value,
                            confidence=s.confidence, status="suggested" if s.value is not None else "missing")
         db.add(f)

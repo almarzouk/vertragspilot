@@ -74,6 +74,9 @@ def parse_number(word: str) -> int | None:
 
 
 def parse_amount_cents(text: str) -> int | None:
+    m = re.search(r"(\d{1,3}(?:,\d{3})+)\.(\d{2})", text)  # English 12,500.00
+    if m:
+        return int(m.group(1).replace(",", "")) * 100 + int(m.group(2))
     m = re.search(r"(\d{1,3}(?:[.\s]\d{3})*|\d+),(\d{2})", text)
     if m:
         return int(re.sub(r"[.\s]", "", m.group(1))) * 100 + int(m.group(2))
@@ -205,8 +208,8 @@ def extract_fields(pages: list[str], own_names: tuple[str, ...] = ()) -> list[Su
     value = None
     if hit:
         cents = parse_amount_cents(hit[0].group(1))
-        window = hit[2][hit[0].start() : hit[0].end() + 60].lower()
-        period = "year" if re.search(r"jährlich|pro jahr|p\.\s?a\.|per annum|annual|je kalenderjahr", window) else (
+        window = hit[2][max(0, hit[0].start() - 40) : hit[0].end() + 60].lower()
+        period = "year" if re.search(r"annual fee|jährlich|pro jahr|p\.\s?a\.|per annum|annual|je kalenderjahr", window) else (
             "month" if re.search(r"monatlich|pro monat|per month|monthly", window) else "total")
         if cents:
             value = f"{cents}|{period}"
